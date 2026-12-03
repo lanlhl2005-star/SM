@@ -14,7 +14,9 @@ import {
   createDraftUiAuth,
   resolveDraftUiPassword,
 } from "./draft-ui-auth.js";
+import { fromChoices } from "./from-options.js";
 import { formatDocSeq, formatFolderNn, nextMemoSequence } from "./memo-number.js";
+import { MAX_UPLOAD_BYTES, UPLOAD_GROUP, saveLocalUpload } from "./uploads.js";
 import {
   defaultPhotoGroup,
   ensureRoots,
@@ -148,6 +150,8 @@ export function createApp(opts = {}) {
     const { groups, listError } = safeListPhotoGroups();
     res.json({
       projectLocked: config.projectLocked,
+      from: fromChoices(),
+      uploadGroup: UPLOAD_GROUP,
       date: `${dd}/${mm}/${yyyy}`,
       next: {
         sequence: seq,
@@ -175,6 +179,21 @@ export function createApp(opts = {}) {
       res.status(400).json({ error: String(err.message || err) });
     }
   });
+
+  // Raw image body (Content-Type ignored; type is sniffed from bytes). One file per request.
+  app.post(
+    "/api/upload",
+    express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }),
+    (req, res) => {
+      try {
+        const name = String(req.query.name || req.get("x-file-name") || "photo");
+        const saved = saveLocalUpload({ name, buffer: req.body });
+        res.status(201).json(saved);
+      } catch (err) {
+        res.status(400).json({ error: String(err.message || err) });
+      }
+    }
+  );
 
   app.get("/api/open-hint", (req, res) => {
     const p = String(req.query.path || "");

@@ -18,6 +18,11 @@ Open **http://127.0.0.1:3847** in a browser.
 
 Default Draft UI port is **3847** (`config/default.json`); override with `PORT` in `.env` if needed. The `tunnel` script below targets `127.0.0.1:3847` — if you change `PORT`, point cloudflared at the same port.
 
+### From dropdown and device photos
+
+- **From** is a dropdown (Howard Chan, Yin Chan, David Chung, Wai Leung, Jacky Feng; list in `config/default.json` → `projectLocked.from_options`). The project default (Howard Chan) still prints as the locked `from_name`; other picks print as listed.
+- **Local/device photos:** drag image files from the PC onto the browse area or the photo blocks (onto a block to add into it), use **Add from device** / **Add photos from device** (phone camera roll), or paste an image. Files are saved under `Group_photo_backup\Local_uploads\YYYY-MM-DD\` and behave like backup photos. JPG/PNG/GIF/BMP/WebP/TIFF only (HEIC is rejected; iPhone: Settings > Camera > Formats > Most Compatible).
+
 ### Draft UI password (recommended before tunnel)
 
 By default the Draft UI is **open** when `DRAFT_UI_PASSWORD` (or alias `UI_PASSWORD`) is unset/empty — fine for local-only use on `127.0.0.1`.

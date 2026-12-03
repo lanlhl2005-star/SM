@@ -35,3 +35,6 @@ auth/
 *.sqlite-journal
 *.sqlite-wal
 *.sqlite-shm
+
+# Draft UI local/device photo uploads
+mock/Group_photo_backup/Local_uploads/

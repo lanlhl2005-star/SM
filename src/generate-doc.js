@@ -204,7 +204,7 @@ function routingHtml(payload, locked, copyTo) {
   const rows = [
     // From / To
     [
-      routingLabelValue("From", escapeHtml(locked.from_name)),
+      routingLabelValue("From", escapeHtml(payload.from_name || locked.from_name)),
       routingLabelValue("To", escapeHtml(locked.to_names)),
     ],
     // 由 / 致

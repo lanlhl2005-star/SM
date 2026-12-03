@@ -1083,3 +1083,40 @@ h2 {
     padding: 0.9rem 0.85rem 1rem;
   }
 }
+
+.device-drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+  padding: 0.55rem 0.65rem;
+  border: 2px dashed var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.45);
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.device-drop .hint {
+  margin: 0;
+  flex: 1 1 14rem;
+}
+
+.device-drop.drop-target {
+  border-color: var(--accent);
+  background: rgba(31, 79, 122, 0.08);
+}
+
+.upload-status {
+  flex: 1 1 100%;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.upload-status:empty {
+  display: none;
+}
+
+.upload-status.error {
+  color: #a02020;
+}

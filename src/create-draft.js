@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config.js";
+import { resolveFromName } from "./from-options.js";
 import { writeSiteMemoDoc } from "./generate-doc.js";
 import {
   formatDocSeq,
@@ -87,6 +88,7 @@ export function createDraftMemo(input) {
   writeSiteMemoDoc(filePath, {
     date: input.date || todayDdMmYyyy(),
     memo_number: seq3,
+    from_name: resolveFromName(input.from_name),
     copy_to: input.copy_to ?? "",
     subject,
     body_intro: input.body_intro || "",
