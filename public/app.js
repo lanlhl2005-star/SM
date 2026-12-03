@@ -68,7 +68,6 @@ function renderLocked() {
   const L = state.defaults.projectLocked;
   $("lockedFields").innerHTML =
     `<div class="guide-locked-row">` +
-    `<span class="guide-locked-item" data-guide-field="2"><span class="guide-num" data-guide="2" aria-hidden="true">2</span><b>From</b> ${escape(L.from_name)}</span>` +
     `<span class="guide-locked-item" data-guide-field="3"><span class="guide-num" data-guide="3" aria-hidden="true">3</span><b>To</b> ${escape(L.to_names)}</span>` +
     `</div>` +
     `<div class="guide-locked-row">` +
@@ -81,6 +80,21 @@ function renderLocked() {
     `</div>` +
     `<div>Project-locked for LK-P01043 — not editable in this UI</div>`;
   bindGuideFieldHovers($("lockedFields"));
+}
+
+function renderFromSelect() {
+  const sel = $("fromSelect");
+  const from = state.defaults?.from;
+  if (!sel || !from) return;
+  const keep = sel.value;
+  sel.innerHTML = "";
+  for (const name of from.options) {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    sel.appendChild(opt);
+  }
+  sel.value = from.options.includes(keep) ? keep : from.default;
 }
 
 function escape(s) {
@@ -767,6 +781,7 @@ async function loadDefaults() {
   $("memoNumber").value = state.defaults.next.memo_number;
   renderPathMeta();
   renderLocked();
+  renderFromSelect();
   updateFolderPreview();
 }
 
@@ -784,6 +799,7 @@ async function submit() {
       .filter(Boolean);
     const payload = {
       date: $("date").value.trim(),
+      from_name: $("fromSelect").value || undefined,
       subject: $("subject").value.trim(),
       short_subject: $("shortSubject").value.trim() || undefined,
       copy_to: $("copyTo").value,
@@ -834,6 +850,196 @@ $("filterSender")?.addEventListener("input", onFilterInput);
 $("filterDate")?.addEventListener("input", onFilterInput);
 $("filterText")?.addEventListener("input", onFilterInput);
 $("clearFiltersBtn")?.addEventListener("click", clearFilters);
+
+const IMAGE_NAME_RE = /\.(jpe?g|png|gif|bmp|webp|tiff?|heic|heif)$/i;
+
+function imageFilesFrom(fileList) {
+  return [...(fileList || [])].filter(
+    (f) => (f.type && f.type.startsWith("image/")) || IMAGE_NAME_RE.test(f.name || "")
+  );
+}
+
+function dragHasFiles(e) {
+  const types = e?.dataTransfer?.types;
+  return Boolean(types) && [...types].includes("Files");
+}
+
+function setUploadStatus(text, isError = false) {
+  const el = $("uploadStatus");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle("error", isError);
+}
+
+/** Upload files one by one; returns saved entries, reports failures in the status line. */
+async function uploadFiles(files) {
+  const saved = [];
+  const errors = [];
+  let n = 0;
+  for (const file of files) {
+    n += 1;
+    setUploadStatus(`Uploading ${n}/${files.length}: ${file.name || "photo"}…`);
+    try {
+      const entry = await api(
+        `/api/upload?name=${encodeURIComponent(file.name || "photo.jpg")}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": file.type || "application/octet-stream" },
+          body: file,
+        }
+      );
+      saved.push(entry);
+    } catch (err) {
+      errors.push(`${file.name || "photo"}: ${err.message || err}`);
+    }
+  }
+  if (errors.length) {
+    setUploadStatus(
+      `${saved.length ? `Added ${saved.length}. ` : ""}Failed — ${errors.join("; ")}`,
+      true
+    );
+  } else if (saved.length) {
+    setUploadStatus(`Added ${saved.length} photo${saved.length === 1 ? "" : "s"} from device.`);
+  }
+  return saved;
+}
+
+/** Browse area: upload, jump to Local_uploads/<today>, and pre-select the new photos. */
+async function ingestToBrowse(files) {
+  const imgs = imageFilesFrom(files);
+  if (!imgs.length) {
+    setUploadStatus("No image files found in that drop.", true);
+    return;
+  }
+  const saved = await uploadFiles(imgs);
+  if (!saved.length) return;
+  for (const id of ["filterSender", "filterDate", "filterText"]) {
+    if ($(id)) $(id).value = "";
+  }
+  const groupsData = await api("/api/groups");
+  state.groups = groupsData.groups || [];
+  state.group = saved[0].group;
+  renderGroups();
+  const daysData = await api(`/api/days?group=${encodeURIComponent(state.group)}`);
+  state.days = daysData.days;
+  state.day = saved[0].day;
+  renderDays();
+  renderPathMeta();
+  await loadPhotos(state.group, state.day);
+  for (const s of saved) {
+    if (!usedPaths().has(s.relativePath)) state.selected.add(s.relativePath);
+  }
+  renderPhotos();
+  if (state.blocks.length) renderBlocks();
+}
+
+/** Blocks area: upload and add straight into blocks (one new block each, or into blockIndex). */
+async function ingestToBlocks(files, blockIndex = null) {
+  const imgs = imageFilesFrom(files);
+  if (!imgs.length) {
+    setUploadStatus("No image files found in that drop.", true);
+    return;
+  }
+  const saved = await uploadFiles(imgs);
+  if (!saved.length) return;
+  const images = saved.map((s) => ({ relativePath: s.relativePath, name: s.name }));
+  const block = blockIndex != null ? state.blocks[blockIndex] : null;
+  if (block) {
+    block.images.push(...images);
+  } else {
+    for (const img of images) {
+      state.blocks.push({ images: [img], caption: defaultCaptionFor([img]) });
+    }
+  }
+  renderPhotos();
+  renderBlocks();
+}
+
+function pickDeviceFiles(handler) {
+  const input = $("deviceFileInput");
+  if (!input) return;
+  input.onchange = async () => {
+    const files = [...input.files];
+    input.value = "";
+    if (files.length) await handler(files);
+  };
+  input.click();
+}
+
+function initDeviceUpload() {
+  const zone = $("deviceDrop");
+  const blocksRoot = $("blocks");
+
+  // Files dropped outside a target must not navigate the browser away.
+  window.addEventListener("dragover", (e) => {
+    if (dragHasFiles(e)) e.preventDefault();
+  });
+  window.addEventListener("drop", (e) => {
+    if (dragHasFiles(e)) e.preventDefault();
+  });
+
+  const hookFileDrop = (root, onFiles, resolveTarget) => {
+    // Capture phase so OS file drags never reach the gallery/block DnD handlers.
+    root.addEventListener(
+      "dragover",
+      (e) => {
+        if (!dragHasFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "copy";
+        root.classList.add("drop-target");
+        resolveTarget?.(e)?.classList.add("drop-target");
+      },
+      true
+    );
+    root.addEventListener(
+      "dragleave",
+      (e) => {
+        if (!dragHasFiles(e)) return;
+        if (!root.contains(e.relatedTarget)) root.classList.remove("drop-target");
+        resolveTarget?.(e)?.classList.remove("drop-target");
+      },
+      true
+    );
+    root.addEventListener(
+      "drop",
+      (e) => {
+        if (!dragHasFiles(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const target = resolveTarget?.(e);
+        clearDropHighlights();
+        root.classList.remove("drop-target");
+        onFiles([...e.dataTransfer.files], target);
+      },
+      true
+    );
+  };
+
+  hookFileDrop(zone, (files) => ingestToBrowse(files));
+  hookFileDrop($("photoGrid"), (files) => ingestToBrowse(files));
+  hookFileDrop(
+    blocksRoot,
+    (files, target) => {
+      const idx = target ? Number(target.dataset.blockIndex) : null;
+      return ingestToBlocks(files, Number.isInteger(idx) ? idx : null);
+    },
+    (e) => e.target?.closest?.(".block") || null
+  );
+
+  $("addFromDeviceBtn")?.addEventListener("click", () => pickDeviceFiles(ingestToBrowse));
+  $("addDeviceBlocksBtn")?.addEventListener("click", () =>
+    pickDeviceFiles((files) => ingestToBlocks(files))
+  );
+
+  document.addEventListener("paste", (e) => {
+    const files = imageFilesFrom(e.clipboardData?.files);
+    if (!files.length) return;
+    e.preventDefault();
+    const inBlocks = Boolean(e.target?.closest?.("#blocks"));
+    (inBlocks ? ingestToBlocks : ingestToBrowse)(files);
+  });
+}
 
 /** @type {string | null} */
 let activeGuide = null;
@@ -954,6 +1160,7 @@ function initMemoGuide() {
 }
 
 initMemoGuide();
+initDeviceUpload();
 
 // Bind empty tray drop zone before any blocks exist (gallery → new block).
 renderBlocks();

@@ -51,7 +51,7 @@
           </div>
           <ol class="memo-guide-legend">
             <li data-guide="1"><b>1 · Letterhead</b> — company logo/header in the Word template (repeats every page; not edited here)</li>
-            <li data-guide="2"><b>2 · From</b> — project-locked sender</li>
+            <li data-guide="2"><b>2 · From</b> — pick the sender from the dropdown (defaults to the project sender)</li>
             <li data-guide="3"><b>3 · To</b> — project-locked receiver</li>
             <li data-guide="4"><b>4 · Date</b> — editable date field</li>
             <li data-guide="5"><b>5 · Company</b> — project-locked company</li>
@@ -99,6 +99,12 @@
           </label>
           <button type="button" id="clearFiltersBtn" class="btn btn-ghost filter-clear">Clear filters</button>
         </div>
+        <div id="deviceDrop" class="device-drop" data-upload-zone="browse">
+          <input id="deviceFileInput" type="file" accept="image/*" multiple hidden />
+          <button type="button" id="addFromDeviceBtn" class="btn btn-secondary">Add from device</button>
+          <span class="hint">Drag photos from this PC here (or onto the photo blocks below), tap <b>Add from device</b> on a phone to use the camera roll, or paste an image. Saved under <code>Local_uploads</code>.</span>
+          <span id="uploadStatus" class="upload-status" role="status" aria-live="polite"></span>
+        </div>
         <div id="photoGrid" class="photo-grid"></div>
         <div class="select-actions">
           <span id="selectCount" class="hint">None selected</span>
@@ -112,9 +118,12 @@
       <section class="panel" aria-labelledby="blocks-heading" data-guide-field="11">
         <h2 id="blocks-heading"><span class="guide-num" data-guide="11" aria-hidden="true">11</span> 2. Photo blocks</h2>
         <div id="blocks" class="blocks" aria-describedby="blocksEmpty blocksDndHint">
-          <p id="blocksEmpty" class="blocks-empty">Drop a photo here to create a block — or select photos above and use Add as one block.</p>
+          <p id="blocksEmpty" class="blocks-empty">Drop a photo here to create a block — or select photos above and use Add as one block. You can also drop image files from your PC.</p>
         </div>
-        <p id="blocksDndHint" class="dnd-hint">Drag a gallery photo onto this area to start a block. Drag a photo from one block onto another to <b>move</b> it (source clears; empty blocks are removed). Use ← → / ↑ ↓ on phone.</p>
+        <div class="select-actions">
+          <button type="button" id="addDeviceBlocksBtn" class="btn btn-secondary" title="Pick photos from this device; each becomes its own block">Add photos from device</button>
+        </div>
+        <p id="blocksDndHint" class="dnd-hint">Drag a gallery photo onto this area to start a block. Drag a photo from one block onto another to <b>move</b> it (source clears; empty blocks are removed). Drop image files from your PC straight onto this area (or onto a block to add them to it). Use ← → / ↑ ↓ on phone.</p>
       </section>
 
       <section class="panel" aria-labelledby="fields-heading">
@@ -123,6 +132,10 @@
           <span class="guide-num" data-guide="1" aria-hidden="true">1</span>
           Letterhead comes from the Word template header (not a form field).
         </p>
+        <label class="field" data-guide-field="2">
+          <span><span class="guide-num" data-guide="2" aria-hidden="true">2</span> From</span>
+          <select id="fromSelect"></select>
+        </label>
         <div class="locked" id="lockedFields"></div>
         <div class="grid-2">
           <label class="field" data-guide-field="4">
