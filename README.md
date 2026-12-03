@@ -20,8 +20,8 @@ Default Draft UI port is **3847** (`config/default.json`); override with `PORT` 
 
 ### From dropdown and device photos
 
-- **From** is a dropdown (Howard Chan, Yin Chan, David Chung, Wai Leung, Jacky Feng; list in `config/default.json` → `projectLocked.from_options`). The project default (Howard Chan) still prints as the locked `from_name`; other picks print as listed.
-- **Local/device photos:** drag image files from the PC onto the browse area or the photo blocks (onto a block to add into it), use **Add from device** / **Add photos from device** (phone camera roll), or paste an image. Files are saved under `Group_photo_backup\Local_uploads\YYYY-MM-DD\` and behave like backup photos. JPG/PNG/GIF/BMP/WebP/TIFF only (HEIC is rejected; iPhone: Settings > Camera > Formats > Most Compatible).
+- **From** is a dropdown (Mr. Howard Chan, Mr. Yin Chan, Mr. David Chung, Mr. Wai Leung, Mr. Jacky Feng; list in `config/default.json` → `projectLocked.from_options`, which is also the server allowlist). Every pick prints in the `.doc` with `Mr.`; the server also accepts the name without `Mr.` and normalises it.
+- **Local/device photos:** drag image files from the PC onto the browse area or the photo blocks (onto a block to add into it), use **Add from device** / **Add photos from device** (phone camera roll), or paste an image. Files are saved under `Group_photo_backup\Local_uploads\YYYY-MM-DD\` and behave like backup photos. Accepted: JPG/PNG/GIF/BMP/WebP/TIFF and **HEIC/HEIF** (iPhone default). HEIC/HEIF is converted to JPEG on upload (quality 0.92) and stored as `.jpg` — Word and the browse thumbnails never see HEIC. Conversion uses [`heic-convert`](https://www.npmjs.com/package/heic-convert) (libheif compiled to WASM): pure JS, no native build or system libheif, so `npm install` is all Windows needs. Non-images are still rejected (type is sniffed from bytes, not the file name).
 
 ### Draft UI password (recommended before tunnel)
 

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import heicConvert from "heic-convert";
 import { groupPhotoRoot } from "./paths.js";
 
 /** Top-level folder under Group_photo_backup for device/PC uploads. */
@@ -33,12 +34,35 @@ export function sniffImageExt(buf) {
   return null;
 }
 
-function isHeic(buf) {
+/** HEIC/HEIF (iPhone default) detected by the ISO-BMFF `ftyp` major brand. */
+export function isHeic(buf) {
   if (!buf || buf.length < 12) return false;
   if (buf.toString("latin1", 4, 8) !== "ftyp") return false;
-  return /^(heic|heix|hevc|mif1|msf1|heim|heis)/.test(
+  return /^(heic|heix|hevc|hevx|heim|heis|mif1|msf1|heif)/.test(
     buf.toString("latin1", 8, 12)
   );
+}
+
+/** JPEG quality for HEIC conversion (0..1); high so site photos stay sharp. */
+export const HEIC_JPEG_QUALITY = 0.92;
+
+/**
+ * Convert HEIC/HEIF bytes to JPEG using heic-convert (pure JS/WASM libheif —
+ * no native build, works on Windows). Word/.doc cannot embed HEIC reliably.
+ */
+export async function convertHeicToJpeg(buffer) {
+  try {
+    const out = await heicConvert({
+      buffer,
+      format: "JPEG",
+      quality: HEIC_JPEG_QUALITY,
+    });
+    return Buffer.from(out);
+  } catch (err) {
+    throw new Error(
+      `Could not convert HEIC/HEIF photo (${String(err?.message || err)}) — try exporting it as JPEG`
+    );
+  }
 }
 
 export function sanitizeUploadName(name) {
@@ -71,9 +95,10 @@ function localTime(now) {
 /**
  * Store an uploaded image under `<photoBackupRoot>/Local_uploads/YYYY-MM-DD/`
  * so it resolves through the same relativePath mechanism as backup photos.
+ * HEIC/HEIF uploads are converted to JPEG on upload (stored as `.jpg`).
  * @returns {{ group: string, day: string, name: string, relativePath: string, size: number }}
  */
-export function saveLocalUpload({ name, buffer, now = new Date() }) {
+export async function saveLocalUpload({ name, buffer, now = new Date() }) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     throw new Error("Empty upload");
   }
@@ -82,14 +107,20 @@ export function saveLocalUpload({ name, buffer, now = new Date() }) {
       `File too large (max ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB)`
     );
   }
+  let data = buffer;
+  let sniffed;
+  let convertedFromHeic = false;
   if (isHeic(buffer)) {
-    throw new Error(
-      "HEIC/HEIF photos are not supported — choose the JPEG version (iPhone: Settings > Camera > Formats > Most Compatible)"
-    );
+    data = await convertHeicToJpeg(buffer);
+    sniffed = ".jpg";
+    convertedFromHeic = true;
+  } else {
+    sniffed = sniffImageExt(buffer);
   }
-  const sniffed = sniffImageExt(buffer);
   if (!sniffed) {
-    throw new Error("Not a supported image (use JPG, PNG, GIF, BMP, WebP or TIFF)");
+    throw new Error(
+      "Not a supported image (use JPG, PNG, GIF, BMP, WebP, TIFF or HEIC/HEIF)"
+    );
   }
   const { stem } = sanitizeUploadName(name);
   const finalExt = sniffed;
@@ -102,12 +133,13 @@ export function saveLocalUpload({ name, buffer, now = new Date() }) {
   for (let n = 2; fs.existsSync(path.join(dir, fileName)); n += 1) {
     fileName = `${prefix}_${stem}_${n}${finalExt}`;
   }
-  fs.writeFileSync(path.join(dir, fileName), buffer, { flag: "wx" });
+  fs.writeFileSync(path.join(dir, fileName), data, { flag: "wx" });
   return {
     group: UPLOAD_GROUP,
     day,
     name: fileName,
     relativePath: `${UPLOAD_GROUP}/${day}/${fileName}`,
-    size: buffer.length,
+    size: data.length,
+    convertedFromHeic,
   };
 }
