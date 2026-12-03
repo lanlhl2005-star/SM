@@ -25,17 +25,18 @@ export function fromChoices() {
 }
 
 /**
- * Value printed in the memo's From field.
- * Blank → project default. The default option keeps the project-locked wording
- * (e.g. "Mr. Howard Chan"); other list entries print as listed.
+ * Value printed in the memo's From field: always the listed "Mr. …" label.
+ * Blank → project default. Picks are matched ignoring case and a leading
+ * Mr./Ms. (so "Wai Leung" and "Mr. Wai Leung" both resolve to "Mr. Wai Leung").
  */
 export function resolveFromName(requested) {
   const want = String(requested ?? "").trim();
   if (!want) return config.projectLocked.from_name;
   const options = fromOptionList();
-  const hit = options.find((o) => o.toLowerCase() === want.toLowerCase());
+  const key = normalizeName(want);
+  const hit = options.find((o) => normalizeName(o) === key);
   if (!hit) {
     throw new Error(`Invalid From "${want}" — choose one of: ${options.join(", ")}`);
   }
-  return hit === defaultFromOption() ? config.projectLocked.from_name : hit;
+  return hit;
 }

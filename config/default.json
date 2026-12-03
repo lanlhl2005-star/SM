@@ -8,7 +8,13 @@
   },
   "projectLocked": {
     "from_name": "Mr. Howard Chan",
-    "from_options": ["Howard Chan", "Yin Chan", "David Chung", "Wai Leung", "Jacky Feng"],
+    "from_options": [
+      "Mr. Howard Chan",
+      "Mr. Yin Chan",
+      "Mr. David Chung",
+      "Mr. Wai Leung",
+      "Mr. Jacky Feng"
+    ],
     "to_names": "Mr. Mr.Y.T. Huang /Benny Cheung",
     "company": "Huawei International Co. Limited",
     "our_ref_prefix": "LK/P01043/SM/",

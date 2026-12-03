@@ -184,10 +184,10 @@ export function createApp(opts = {}) {
   app.post(
     "/api/upload",
     express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }),
-    (req, res) => {
+    async (req, res) => {
       try {
         const name = String(req.query.name || req.get("x-file-name") || "photo");
-        const saved = saveLocalUpload({ name, buffer: req.body });
+        const saved = await saveLocalUpload({ name, buffer: req.body });
         res.status(201).json(saved);
       } catch (err) {
         res.status(400).json({ error: String(err.message || err) });
