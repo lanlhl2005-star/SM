@@ -785,59 +785,96 @@ async function loadDefaults() {
   updateFolderPreview();
 }
 
+/** Percent-encode every path segment (spaces -> %20, parentheses too) so chat apps never cut the link. */
+function encodePathSafe(p) {
+  return String(p)
+    .split("/")
+    .map((seg) => {
+      let raw = seg;
+      try {
+        raw = decodeURIComponent(seg);
+      } catch {
+        /* keep as is */
+      }
+      return encodeURIComponent(raw).replace(
+        /[!'()*]/g,
+        (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+      );
+    })
+    .join("/");
+}
+
 function approvalUrl(approvePath) {
-  const base = state.defaults?.publicBaseUrl || location.origin;
-  return `${base}${approvePath}`;
+  const base = String(state.defaults?.publicBaseUrl || location.origin).replace(/\/+$/, "");
+  return `${base}${encodePathSafe(approvePath)}`;
 }
 
 function isLocalOrigin(url) {
   return /^https?:\/\/(localhost|127\.|\[::1\])/i.test(url);
 }
 
-/** "Send for approval": copy/share the phone approve URL, or open it. */
-function renderApprovalActions(root, folder, approvePath) {
+/**
+ * Author actions: send/copy the signer's approve link, or open a read-only preview.
+ * Approve and signature live only on the approve page (shared with KS Ho), never here.
+ */
+function renderApprovalActions(root, folder, approvePath, previewPath) {
   const url = approvalUrl(approvePath);
   root.innerHTML = "";
   const row = document.createElement("div");
   row.className = "approval-actions";
+
+  const memoId = /^SM-\d+/i.exec(folder)?.[0] || "Site Memo";
+
+  const flash = (btn, label, text) => {
+    btn.textContent = text;
+    setTimeout(() => (btn.textContent = label), 2500);
+  };
+  const copy = async (btn, label) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      flash(btn, label, "Link copied");
+    } catch {
+      window.prompt("Copy this approval link", url);
+    }
+  };
 
   const send = document.createElement("button");
   send.type = "button";
   send.className = "btn btn-primary";
   send.textContent = "Send for approval";
   send.addEventListener("click", async () => {
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: folder, text: `Site Memo for approval: ${folder}`, url });
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `${memoId} for approval`, text: `${memoId} for approval:`, url });
         return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
       }
-    } catch (err) {
-      if (err?.name === "AbortError") return;
     }
-    try {
-      await navigator.clipboard.writeText(url);
-      send.textContent = "Link copied";
-    } catch {
-      window.prompt("Copy this approval link", url);
-    }
-    setTimeout(() => (send.textContent = "Send for approval"), 2500);
+    await copy(send, "Send for approval");
   });
+
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "btn btn-secondary";
+  copyBtn.textContent = "Copy link";
+  copyBtn.addEventListener("click", () => copy(copyBtn, "Copy link"));
 
   const open = document.createElement("a");
   open.className = "btn btn-secondary";
-  open.href = approvePath;
+  open.href = encodePathSafe(previewPath);
   open.target = "_blank";
   open.rel = "noopener";
-  open.textContent = "Open preview / approve";
+  open.textContent = "Open preview (read-only)";
 
-  row.append(send, open);
+  row.append(send, copyBtn, open);
   root.append(row);
 
   const hint = document.createElement("p");
   hint.className = "hint";
   hint.textContent = isLocalOrigin(url)
     ? `Link: ${url} — this only works on this PC. For a phone, open Draft UI through the tunnel (npm run tunnel) or set PUBLIC_BASE_URL in .env.`
-    : `Link: ${url} (same Draft UI password applies)`;
+    : `Link for KS Ho: ${url} (password required; only KS Ho approves)`;
   root.append(hint);
 }
 
@@ -862,10 +899,19 @@ async function loadDrafts() {
       badge.textContent = d.status.label;
       head.append(name, badge);
       item.append(head);
+      if (d.status.state === "changes_requested" || d.status.state === "changes_edited") {
+        const cr = document.createElement("p");
+        cr.className = "hint error";
+        cr.textContent =
+          d.status.state === "changes_requested"
+            ? `Changes requested – edit and re-send. Open ${d.docFile} in Word, make the changes, then Send for approval again.`
+            : "Edited since changes were requested – Send for approval again.";
+        item.append(cr);
+      }
       if (d.status.note) {
         const note = document.createElement("p");
         note.className = "hint";
-        note.textContent = `Note: ${d.status.note}`;
+        note.textContent = `Note from approver: ${d.status.note}`;
         item.append(note);
       }
       if (d.status.hasSignedPdf) {
@@ -880,7 +926,7 @@ async function loadDrafts() {
         item.append(pdf);
       }
       const actions = document.createElement("div");
-      renderApprovalActions(actions, d.folder, d.approvePath);
+      renderApprovalActions(actions, d.folder, d.approvePath, d.previewPath);
       item.append(actions);
       root.append(item);
     }
@@ -937,7 +983,7 @@ async function submit() {
       `Open the .doc in Word to review, then rename the folder to (Submitted) when issued.`;
     const after = $("afterCreate");
     after.hidden = false;
-    renderApprovalActions(after, created.folder_name, created.approve_path);
+    renderApprovalActions(after, created.folder_name, created.approve_path, created.preview_path);
     await loadDefaults();
     loadDrafts();
   } catch (err) {

@@ -12,6 +12,7 @@ import {
 import { createDraftMemo } from "./create-draft.js";
 import {
   createDraftUiAuth,
+  resolveApproveUiPassword,
   resolveDraftUiPassword,
 } from "./draft-ui-auth.js";
 import { fromChoices } from "./from-options.js";
@@ -48,7 +49,12 @@ export function createApp(opts = {}) {
   const password = String(
     opts.password !== undefined ? opts.password : resolveDraftUiPassword()
   ).trim();
-  const draftUiAuth = createDraftUiAuth({ password });
+  const approvePassword = String(
+    opts.approvePassword !== undefined
+      ? opts.approvePassword
+      : resolveApproveUiPassword()
+  ).trim();
+  const draftUiAuth = createDraftUiAuth({ password, approvePassword });
   const staticDir = opts.publicDir || publicDir;
 
   const app = express();
@@ -233,9 +239,23 @@ function printStartupBanner(draftUiAuth) {
     console.log(
       "  auth: session cookie sm_draft_auth_v2 — old cookies ignored; use /logout or ?logout=1"
     );
+    if (draftUiAuth.approveEnabled) {
+      console.log(
+        "  approve: separate APPROVE_UI_PASSWORD — Draft UI password cannot sign (/approve/* only)"
+      );
+    } else {
+      console.log(
+        "  approve: /approve/* uses the same Draft UI password (set APPROVE_UI_PASSWORD to separate signer)"
+      );
+    }
   } else {
     console.log(
       "  auth: OFF (no DRAFT_UI_PASSWORD — open local access; set password before tunnel)"
+    );
+    console.log(
+      draftUiAuth.approveEnabled
+        ? "  approve: /approve/* requires APPROVE_UI_PASSWORD"
+        : "  approve: /approve/* is OPEN too (no password) — set DRAFT_UI_PASSWORD before sharing a link"
     );
   }
   if (!draftUiAuth.enabled && envFileExists) {

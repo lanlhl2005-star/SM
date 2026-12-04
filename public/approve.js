@@ -1,8 +1,17 @@
 import { createSignaturePad } from "/signature-pad.mjs";
 
 const app = document.getElementById("app");
-const folder = decodeURIComponent(location.pathname.replace(/^\/approve\//, "").replace(/\/$/, ""));
-const apiBase = `/api/drafts/${encodeURIComponent(folder)}`;
+const pathMatch = /^\/(approve|preview)\/([^/]+)\/?$/.exec(location.pathname);
+const previewOnly = pathMatch?.[1] === "preview";
+const folderRef = pathMatch?.[2] || "";
+const apiBase = `/api/drafts/${folderRef}`;
+
+if (previewOnly) {
+  document.querySelector(".bar-title").textContent = "Site Memo preview (read-only)";
+} else {
+  const back = document.querySelector(".back");
+  if (back) back.hidden = true;
+}
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -65,8 +74,21 @@ function statusCard(d) {
       ? `<p class="memo-ref">${esc(s.approvedBy)}, ${esc(s.approvedByTitle)} — ${esc(s.signedDate)}</p>`
       : "";
   const note = s.note ? `<div class="note">${esc(s.note)}</div>` : "";
+  const guide =
+    s.state === "changes_requested"
+      ? `<p class="msg error">Changes requested – edit and re-send. ${
+          previewOnly
+            ? "Open the Draft <code>.doc</code> in Word, make the changes, then use Send for approval in Draft UI."
+            : "Waiting for the author to edit the memo."
+        }</p>`
+      : s.state === "changes_edited"
+        ? `<p class="msg">The memo was edited after changes were requested.</p>`
+        : "";
+  const readOnly = previewOnly
+    ? `<p class="msg">Read-only preview. Only the project in charge approves, using the approval link.</p>`
+    : "";
   return `<section class="card">
-    <span class="badge ${esc(s.state)}">${esc(s.label)}</span>
+    <span class="badge ${esc(s.state)}">${esc(s.label)}</span>${guide}${readOnly}
     <p class="memo-ref">${esc(d.folder)}</p>${who}${note}${pdfLink}
     <p class="msg"><a class="link" href="${apiBase}/doc-view" target="_blank" rel="noopener">Full memo layout</a></p>
   </section>`;
@@ -96,6 +118,40 @@ function signCard(d) {
     </div>
     <p class="msg" id="msg" role="status"></p>
   </section>`;
+}
+
+function withdrawCard() {
+  return `<section class="card" id="signCard">
+    <h2>Request changes</h2>
+    <p class="memo-ref">Approved. Requesting changes withdraws the signed PDF and returns the memo to the author to edit.</p>
+    <label class="field">Note for the author (optional)
+      <textarea id="noteInput" rows="2"></textarea>
+    </label>
+    <div class="actions"><button type="button" class="btn" id="changesBtn">Request changes</button></div>
+    <p class="msg" id="msg" role="status"></p>
+  </section>`;
+}
+
+function bindWithdraw() {
+  const btn = document.getElementById("changesBtn");
+  const msg = document.getElementById("msg");
+  btn.addEventListener("click", async () => {
+    if (!confirm("Withdraw the signed PDF and request changes?")) return;
+    btn.disabled = true;
+    msg.textContent = "Sending…";
+    try {
+      await call(`${apiBase}/request-changes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note: document.getElementById("noteInput").value }),
+      });
+      await load();
+    } catch (err) {
+      msg.textContent = String(err.message || err);
+      msg.className = "msg error";
+      btn.disabled = false;
+    }
+  });
 }
 
 function bindSign(d) {
@@ -156,14 +212,19 @@ function bindSign(d) {
 async function load() {
   try {
     const d = await call(apiBase);
-    document.title = `${d.folder} — approve`;
+    document.title = `${d.folder} — ${previewOnly ? "preview" : "approve"}`;
     const approved = d.status.state === "approved";
-    app.innerHTML = statusCard(d) + previewHtml(d) + (approved ? "" : signCard(d));
-    if (!approved) {
-      if (d.previewError && !d.preview) {
-        document.getElementById("approveBtn").title = "Preview unavailable; PDF may also fail";
+    let action = "";
+    if (!previewOnly) action = approved ? withdrawCard() : signCard(d);
+    app.innerHTML = statusCard(d) + previewHtml(d) + action;
+    if (!previewOnly) {
+      if (approved) bindWithdraw();
+      else {
+        if (d.previewError && !d.preview) {
+          document.getElementById("approveBtn").title = "Preview unavailable; PDF may also fail";
+        }
+        bindSign(d);
       }
-      bindSign(d);
     }
   } catch (err) {
     app.innerHTML = `<section class="card"><h2>Cannot open memo</h2><p class="msg error">${esc(err.message || err)}</p></section>`;

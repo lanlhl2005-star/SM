@@ -1174,6 +1174,7 @@ h2 {
 }
 
 .status-badge.approved_stale,
+.status-badge.changes_edited,
 .status-badge.changes_requested {
   background: #fbeed6;
   color: #a15c00;

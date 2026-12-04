@@ -14,7 +14,14 @@ import {
   signatureHasInk,
 } from "../src/signature.js";
 import { createApp } from "../src/server.js";
-import { approveDraft, deps, draftPreview, requestChanges } from "../src/signoff.js";
+import {
+  approveDraft,
+  approveUrlPath,
+  deps,
+  draftPreview,
+  previewUrlPath,
+  requestChanges,
+} from "../src/signoff.js";
 import {
   buildSignedPdf,
   buildSignedPdfHtml,
@@ -26,6 +33,8 @@ import {
 } from "../src/signoff-pdf.js";
 import {
   approvalStatus,
+  folderFromToken,
+  folderToken,
   listDrafts,
   readApproval,
   resolveDraftFolder,
@@ -360,3 +369,164 @@ test(
     });
   }
 );
+
+async function withServer2(opts, fn) {
+  const { app } = createApp(opts);
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    return await fn(base);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+}
+
+async function loginCookie(base, password, next = "/") {
+  const res = await fetch(`${base}/login`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: `password=${encodeURIComponent(password)}&next=${encodeURIComponent(next)}`,
+  });
+  return { res, cookie: (res.headers.getSetCookie?.() || []).map((c) => c.split(";")[0]).join("; ") };
+}
+
+test("share URLs use a link-safe token: no spaces, parentheses, or percent escapes needed", async () => {
+  await withTempMemoRoot(() => {
+    const made = makeDraft();
+    assert.match(made.folder_name, / \(Draft\)$/);
+    for (const p of [approveUrlPath(made.folder_name), previewUrlPath(made.folder_name), made.approve_path]) {
+      assert.match(p, /^\/(approve|preview)\/[A-Za-z0-9_-]+$/);
+    }
+    assert.equal(folderFromToken(folderToken(made.folder_name)), made.folder_name);
+    assert.equal(resolveDraftFolder(folderToken(made.folder_name)).folder, made.folder_name);
+    assert.equal(folderFromToken("SM-15 4567 (Draft)"), null);
+    assert.equal(folderFromToken(folderToken("not a draft")), null);
+  });
+});
+
+test("server accepts token, percent-encoded folder, and legacy encoded links", async () => {
+  await withTempMemoRoot(async () => {
+    const made = makeDraft();
+    await withServer2({ password: "" }, async (base) => {
+      const enc = encodeURIComponent(made.folder_name).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"));
+      for (const ref of [folderToken(made.folder_name), encodeURIComponent(made.folder_name), enc]) {
+        assert.equal((await fetch(`${base}/approve/${ref}`)).status, 200, ref);
+        assert.equal((await fetch(`${base}/preview/${ref}`)).status, 200, ref);
+        const api = await fetch(`${base}/api/drafts/${ref}`);
+        assert.equal(api.status, 200, ref);
+        const d = await api.json();
+        assert.equal(d.folder, made.folder_name);
+        assert.match(d.approvePath, /^\/approve\/[A-Za-z0-9_-]+$/);
+        assert.match(d.preview.photoBlocks[0].images[0], /^\/api\/drafts\/[A-Za-z0-9_-]+\/photo\/0\/0$/);
+      }
+    });
+  });
+});
+
+test("request changes returns memo to editable state; edit then re-approve works", async () => {
+  await withTempMemoRoot(async () => {
+    const made = makeDraft();
+    const real = deps.renderPdf;
+    deps.renderPdf = async (_h, out) => {
+      fs.writeFileSync(out, "%PDF-1.4 stub");
+      return { pdfPath: out };
+    };
+    try {
+      await approveDraft(made.folder_name, { signature: sigUrl(), date: "04/12/2026" });
+      assert.equal(approvalStatus(made.file_path).state, "approved");
+      assert.ok(fs.existsSync(signedPdfPathFor(made.file_path)));
+
+      requestChanges(made.folder_name, { note: "Reword para 1" });
+      let st = approvalStatus(made.file_path);
+      assert.equal(st.state, "changes_requested");
+      assert.equal(st.label, "Changes requested – edit and re-send");
+      assert.equal(st.hasSignedPdf, false);
+      assert.equal(st.approvedAt, null);
+      assert.equal(st.note, "Reword para 1");
+      assert.equal(fs.existsSync(signedPdfPathFor(made.file_path)), false);
+      const archived = fs.readdirSync(path.dirname(made.file_path)).filter((f) => /_signed_superseded_.*\.pdf$/.test(f));
+      assert.equal(archived.length, 1);
+      assert.equal(readApproval(made.file_path).approvedBy, undefined);
+
+      fs.appendFileSync(made.file_path, "\n<!-- edited -->\n");
+      st = approvalStatus(made.file_path);
+      assert.equal(st.state, "changes_edited");
+      assert.match(st.label, /re-send/);
+
+      await approveDraft(made.folder_name, { signature: sigUrl(), date: "05/12/2026" });
+      assert.equal(approvalStatus(made.file_path).state, "approved");
+    } finally {
+      deps.renderPdf = real;
+    }
+  });
+});
+
+test("approve + preview pages require login with DRAFT_UI_PASSWORD; no static bypass", async () => {
+  await withTempMemoRoot(async () => {
+    const made = makeDraft();
+    const tok = folderToken(made.folder_name);
+    await withServer2({ password: "pw", approvePassword: "" }, async (base) => {
+      for (const p of [`/approve/${tok}`, `/preview/${tok}`, "/approve.html", "/approve.js", "/approve.css"]) {
+        const r = await fetch(`${base}${p}`, { redirect: "manual" });
+        assert.equal(r.status, 302, p);
+        assert.match(r.headers.get("location"), /^\/login\?next=/);
+      }
+      const r = await fetch(`${base}/api/drafts/${tok}`);
+      assert.equal(r.status, 401);
+      const post = await fetch(`${base}/api/drafts/${tok}/approve`, { method: "POST" });
+      assert.equal(post.status, 401);
+      const { cookie } = await loginCookie(base, "pw", `/approve/${tok}`);
+      assert.equal((await fetch(`${base}/approve/${tok}`, { headers: { Cookie: cookie } })).status, 200);
+    });
+  });
+});
+
+test("APPROVE_UI_PASSWORD separates signer from the draft author", async () => {
+  await withTempMemoRoot(async () => {
+    const made = makeDraft();
+    const tok = folderToken(made.folder_name);
+    const real = deps.renderPdf;
+    deps.renderPdf = async (_h, out) => {
+      fs.writeFileSync(out, "%PDF-1.4 stub");
+      return { pdfPath: out };
+    };
+    try {
+      await withServer2({ password: "author-pw", approvePassword: "signer-pw" }, async (base) => {
+        const author = (await loginCookie(base, "author-pw")).cookie;
+        const A = { Cookie: author, "Content-Type": "application/json" };
+        assert.equal((await fetch(`${base}/preview/${tok}`, { headers: A })).status, 200);
+        assert.equal((await fetch(`${base}/api/drafts`, { headers: A })).status, 200);
+        const page = await fetch(`${base}/approve/${tok}`, { headers: A, redirect: "manual" });
+        assert.equal(page.status, 302);
+        const body = JSON.stringify({ signature: sigUrl(), date: "04/12/2026" });
+        assert.equal((await fetch(`${base}/api/drafts/${tok}/approve`, { method: "POST", headers: A, body })).status, 401);
+        assert.equal((await fetch(`${base}/api/drafts/${tok}/request-changes`, { method: "POST", headers: A, body: "{}" })).status, 401);
+        assert.equal(approvalStatus(made.file_path).state, "draft");
+
+        const loop = await fetch(`${base}/login?next=${encodeURIComponent(`/approve/${tok}`)}`, { headers: A, redirect: "manual" });
+        assert.equal(loop.status, 200, "author cookie must not redirect-loop on the approve login page");
+        assert.match(await loop.text(), /approval password/);
+        const wrong = await loginCookie(base, "author-pw", `/approve/${tok}`);
+        assert.equal(wrong.res.status, 403);
+        assert.equal(wrong.cookie, "");
+
+        const signer = (await loginCookie(base, "signer-pw", `/approve/${tok}`)).cookie;
+        assert.ok(signer);
+        const S = { Cookie: signer, "Content-Type": "application/json" };
+        assert.equal((await fetch(`${base}/approve/${tok}`, { headers: S })).status, 200);
+        const d = await (await fetch(`${base}/api/drafts/${tok}`, { headers: S })).json();
+        assert.equal((await fetch(`${base}${d.preview.photoBlocks[0].images[0]}`, { headers: S })).status, 200);
+        assert.equal((await fetch(`${base}/api/drafts`, { headers: S })).status, 401);
+        assert.equal((await fetch(`${base}/`, { headers: S, redirect: "manual" })).status, 302);
+        assert.equal((await fetch(`${base}/api/defaults`, { headers: S })).status, 401);
+        const ok = await fetch(`${base}/api/drafts/${tok}/approve`, { method: "POST", headers: S, body });
+        assert.equal(ok.status, 201);
+        assert.equal(approvalStatus(made.file_path).state, "approved");
+      });
+    } finally {
+      deps.renderPdf = real;
+    }
+  });
+});

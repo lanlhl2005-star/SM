@@ -8,6 +8,7 @@ import {
   formatFolderNn,
   nextMemoSequence,
 } from "./memo-number.js";
+import { folderToken } from "./signoff-store.js";
 import {
   draftFolderName,
   memoFileName,
@@ -105,7 +106,8 @@ export function createDraftMemo(input) {
     file_name: file,
     file_path: filePath,
     status: "Draft",
-    approve_path: `/approve/${encodeURIComponent(folder)}`,
+    approve_path: `/approve/${folderToken(folder)}`,
+    preview_path: `/preview/${folderToken(folder)}`,
     photo_count: photo_blocks.length,
   };
 }

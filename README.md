@@ -37,6 +37,8 @@ Then **restart** Draft UI (`Ctrl+C`, then `npm start`) so the gate loads. On sta
 
 If the Draft UI opens **without** a login form while the console says `auth: ON`, the browser still has a session cookie (common after an earlier tunnel visit). Sign out with **Sign out** in the header, open `/logout`, or add `?logout=1` to the URL. Changing the password also invalidates old cookies.
 
+**Approval page auth.** `/approve/*` and `/preview/*` sit behind the same gate as the rest of the UI: with `DRAFT_UI_PASSWORD` set, opening a link shows the login page first. With **no** password set the whole UI (including approve links) is open, as before — set a password before sharing a link. Optional `APPROVE_UI_PASSWORD` gives KS Ho a different password: the Draft UI password then cannot open the approve page or call Approve / Request changes (an approver session can read only the memo it signs). Without it, "only KS Ho approves" is enforced in the UI (authors get preview-only), not by a separate credential.
+
 Quick check (Windows or any host):
 
 ```bat
@@ -150,7 +152,7 @@ npm test
 
 The program **never** creates `(Submitted)` folders. After Word review, a human renames `(Draft)` → `(Submitted)`.
 
-5. **Send for approval** (shown after Create Draft, and per Draft in section 4) → phone-friendly preview + handwritten-signature approve page for KS Ho (same Draft UI password). Approve writes `Site_Memo_…-SM-{NNN}_signed.pdf` (company stamp + signature) and an `.approval.json` status file beside the `.doc`; the folder stays `(Draft)` and Draft UI shows **Approved – awaiting send**. Needs Microsoft Edge or Chrome on the PC for PDF rendering (`PDF_BROWSER_PATH` to override). Details: [docs/site-memo-phone-signoff.md](docs/site-memo-phone-signoff.md).
+5. **Send for approval** / **Copy link** (shown after Create Draft, and per Draft in section 4) → the link-safe approve URL (`/approve/<token>`, only `A-Za-z0-9_-`, so WhatsApp never breaks it) for KS Ho's phone-friendly preview + handwritten-signature page; **Open preview (read-only)** is for the author and never shows Approve. The approve page always needs login (`DRAFT_UI_PASSWORD`, or the separate optional `APPROVE_UI_PASSWORD`). If KS Ho taps **Request changes**, the memo returns to **Changes requested – edit and re-send**: edit the `.doc` in Word, then send the same link again. Approve writes `Site_Memo_…-SM-{NNN}_signed.pdf` (company stamp + signature) and an `.approval.json` status file beside the `.doc`; the folder stays `(Draft)` and Draft UI shows **Approved – awaiting send**. Needs Microsoft Edge or Chrome on the PC for PDF rendering (`PDF_BROWSER_PATH` to override). Details: [docs/site-memo-phone-signoff.md](docs/site-memo-phone-signoff.md).
 
 ## Generator rules
 

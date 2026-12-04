@@ -61,7 +61,7 @@ body {
   color: var(--accent);
 }
 .badge.approved { background: #dff1e5; color: var(--ok); }
-.badge.approved_stale, .badge.changes_requested { background: #fbeed6; color: var(--warn); }
+.badge.approved_stale, .badge.changes_requested, .badge.changes_edited { background: #fbeed6; color: var(--warn); }
 
 .memo-ref { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.9rem; word-break: break-word; }
 

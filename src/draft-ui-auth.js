@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 
 /** Bumped from sm_draft_auth so old tunnel/localhost cookies cannot skip /login. */
 export const COOKIE_NAME = "sm_draft_auth_v2";
+/** Optional separate approver session (APPROVE_UI_PASSWORD). */
+export const APPROVE_COOKIE_NAME = "sm_approve_auth_v1";
 export const LOGIN_PATH = "/login";
 export const LOGOUT_PATH = "/logout";
 export const AUTH_STATUS_PATH = "/api/auth-status";
@@ -27,6 +29,57 @@ export function resolveDraftUiPassword(env = process.env) {
     return String(alias).trim();
   }
   return "";
+}
+
+/**
+ * Optional distinct password for the approve page + approve/request-changes
+ * actions. Unset → the Draft UI password also guards approval (one login).
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string}
+ */
+export function resolveApproveUiPassword(env = process.env) {
+  const v = env.APPROVE_UI_PASSWORD;
+  return v !== undefined && String(v).trim() !== "" ? String(v).trim() : "";
+}
+
+/** @param {string} password */
+export function approveSessionTokenForPassword(password) {
+  return crypto
+    .createHmac("sha256", "site-memo-approve-ui-v1")
+    .update(password)
+    .digest("hex");
+}
+
+/**
+ * Pages/actions only the signer may use when APPROVE_UI_PASSWORD is set.
+ * @param {string} method
+ * @param {string} pathOnly
+ */
+export function isApproveScopePath(method, pathOnly) {
+  const p = String(pathOnly || "");
+  if (p.startsWith("/approve/")) return true;
+  return (
+    String(method).toUpperCase() === "POST" &&
+    /^\/api\/drafts\/[^/]+\/(approve|request-changes)\/?$/.test(p)
+  );
+}
+
+const APPROVER_STATIC = new Set([
+  "/approve.html",
+  "/approve.css",
+  "/approve.js",
+  "/signature-pad.mjs",
+  "/favicon.ico",
+]);
+
+/** Read-only paths an approver-only session may fetch (the memo it signs). */
+export function isApproverReadablePath(pathOnly) {
+  const p = String(pathOnly || "");
+  return (
+    APPROVER_STATIC.has(p) ||
+    /^\/api\/drafts\/[^/]+\/?$/.test(p) ||
+    /^\/api\/drafts\/[^/]+\/(photo\/\d+\/\d+|doc-view|signed-pdf)\/?$/.test(p)
+  );
 }
 
 /**
@@ -66,12 +119,12 @@ export function parseCookies(req) {
 
 /**
  * @param {string} token
- * @param {{ secure?: boolean }} [opts]
+ * @param {{ secure?: boolean, name?: string }} [opts]
  * @returns {string}
  */
 export function buildAuthSetCookie(token, opts = {}) {
   const parts = [
-    `${COOKIE_NAME}=${encodeURIComponent(token)}`,
+    `${opts.name || COOKIE_NAME}=${encodeURIComponent(token)}`,
     "Path=/",
     "HttpOnly",
     "SameSite=Lax",
@@ -96,6 +149,7 @@ export function buildAuthClearCookies(opts = {}) {
     `${COOKIE_NAME}=; ${suffix}`,
     // Legacy cookie from pre-v2 gate — clear so old sessions cannot linger.
     `sm_draft_auth=; ${suffix}`,
+    `${APPROVE_COOKIE_NAME}=; ${suffix}`,
   ];
 }
 
@@ -122,7 +176,7 @@ export function requestLooksHttps(req) {
  * @param {string} [nextPath]
  * @returns {string}
  */
-export function loginPageHtml(errorMessage = "", nextPath = "/") {
+export function loginPageHtml(errorMessage = "", nextPath = "/", opts = {}) {
   const err = errorMessage
     ? `<p class="err" role="alert">${escapeHtml(errorMessage)}</p>`
     : "";
@@ -188,7 +242,7 @@ export function loginPageHtml(errorMessage = "", nextPath = "/") {
 <body>
   <main>
     <h1>Site Memo Draft</h1>
-    <p class="sub">Enter the Draft UI password to continue.</p>
+    <p class="sub">${opts.approver ? "Enter the approval password to review and sign this Site Memo." : "Enter the Draft UI password to continue."}</p>
     ${err}
     <form method="post" action="${LOGIN_PATH}" autocomplete="current-password">${nextField}
       <label for="password">Password</label>
@@ -255,13 +309,18 @@ export function requestWantsLogout(req) {
 }
 
 /**
- * Build Express middleware + login/logout routes when password is set.
- * When password is empty, returns a no-op middleware (open local access) but
- * still mounts public auth-status + logout (no-op clear).
+ * Build Express middleware + login/logout routes.
+ * - Draft password set → every route needs the Draft UI session cookie.
+ * - Optional approvePassword → /approve/* and the approve / request-changes
+ *   actions need a separate approver cookie (the Draft UI cookie is not enough),
+ *   so the draft's author cannot sign. An approver-only session can read just
+ *   the memo it is signing.
+ * - Neither set → no-op middleware (open local access).
  *
- * @param {{ password?: string }} [opts]
+ * @param {{ password?: string, approvePassword?: string }} [opts]
  * @returns {{
  *   enabled: boolean,
+ *   approveEnabled: boolean,
  *   passwordLength: number,
  *   middleware: import("express").RequestHandler,
  *   mountLoginRoutes: (app: import("express").Express) => void
@@ -269,11 +328,17 @@ export function requestWantsLogout(req) {
  */
 export function createDraftUiAuth(opts = {}) {
   const password = String(opts.password ?? resolveDraftUiPassword()).trim();
+  const approvePassword = String(
+    opts.approvePassword ?? resolveApproveUiPassword()
+  ).trim();
   const passwordLength = password.length;
+  const draftEnabled = Boolean(password);
+  const approveEnabled = Boolean(approvePassword);
 
-  if (!password) {
+  if (!draftEnabled && !approveEnabled) {
     return {
       enabled: false,
+      approveEnabled: false,
       passwordLength: 0,
       middleware(_req, _res, next) {
         next();
@@ -293,7 +358,47 @@ export function createDraftUiAuth(opts = {}) {
     };
   }
 
-  const expectedToken = sessionTokenForPassword(password);
+  const expectedToken = draftEnabled ? sessionTokenForPassword(password) : "";
+  const approveToken = approveEnabled
+    ? approveSessionTokenForPassword(approvePassword)
+    : "";
+
+  /** @param {import("express").Request} req */
+  function sessionFlags(req) {
+    const cookies = parseCookies(req);
+    return {
+      hasDraft: draftEnabled && tokensMatch(expectedToken, cookies[COOKIE_NAME]),
+      hasApprove:
+        approveEnabled &&
+        tokensMatch(approveToken, cookies[APPROVE_COOKIE_NAME]),
+    };
+  }
+
+  /**
+   * @param {{ hasDraft: boolean, hasApprove: boolean }} flags
+   * @param {string} method
+   * @param {string} pathOnly
+   */
+  function allowed(flags, method, pathOnly) {
+    if (approveEnabled && isApproveScopePath(method, pathOnly)) {
+      return flags.hasApprove;
+    }
+    if (draftEnabled) {
+      return (
+        flags.hasDraft ||
+        (flags.hasApprove && isApproverReadablePath(pathOnly))
+      );
+    }
+    return true;
+  }
+
+  /** @param {string} next */
+  function nextNeedsApprover(next) {
+    return (
+      approveEnabled &&
+      isApproveScopePath("GET", next.split(/[?#]/)[0])
+    );
+  }
 
   /** @type {import("express").RequestHandler} */
   function middleware(req, res, next) {
@@ -312,8 +417,7 @@ export function createDraftUiAuth(opts = {}) {
     const pathOnly = String(req.path || "");
     if (isPublicAuthPath(pathOnly)) return next();
 
-    const cookies = parseCookies(req);
-    if (tokensMatch(expectedToken, cookies[COOKIE_NAME])) return next();
+    if (allowed(sessionFlags(req), req.method, pathOnly)) return next();
 
     // APIs and non-document fetches get 401 JSON; navigations/static get login redirect.
     const accept = String(req.headers.accept || "");
@@ -358,13 +462,15 @@ export function createDraftUiAuth(opts = {}) {
         }
         return res.type("html").status(200).send(loginPageHtml("Signed out.", "/"));
       }
-      const cookies = parseCookies(req);
-      if (tokensMatch(expectedToken, cookies[COOKIE_NAME])) {
-        const next = safeNextPath(req.query?.next);
+      const next = safeNextPath(req.query?.next);
+      const nextPathOnly = next.split(/[?#]/)[0];
+      if (allowed(sessionFlags(req), "GET", nextPathOnly)) {
         return res.redirect(302, next);
       }
-      const next = safeNextPath(req.query?.next);
-      res.type("html").status(200).send(loginPageHtml("", next));
+      res
+        .type("html")
+        .status(200)
+        .send(loginPageHtml("", next, { approver: nextNeedsApprover(next) }));
     });
 
     app.post(LOGIN_PATH, (req, res) => {
@@ -372,18 +478,48 @@ export function createDraftUiAuth(opts = {}) {
       const body = req.body && typeof req.body === "object" ? req.body : {};
       const submitted = String(body.password ?? "").trim();
       const next = safeNextPath(body.next ?? req.query?.next);
+      const nextPathOnly = next.split(/[?#]/)[0];
+      const secure = requestLooksHttps(req);
 
-      if (submitted === password) {
-        res.setHeader(
-          "Set-Cookie",
-          buildAuthSetCookie(expectedToken, {
-            secure: requestLooksHttps(req),
-          })
+      const okDraft = draftEnabled && submitted === password;
+      const okApprove = approveEnabled && submitted === approvePassword;
+      const cookiesOut = [];
+      if (okDraft) cookiesOut.push(buildAuthSetCookie(expectedToken, { secure }));
+      if (okApprove) {
+        cookiesOut.push(
+          buildAuthSetCookie(approveToken, { secure, name: APPROVE_COOKIE_NAME })
         );
+      }
+
+      if (cookiesOut.length) {
+        const granted = { hasDraft: okDraft, hasApprove: okApprove };
+        if (!allowed(granted, "GET", nextPathOnly)) {
+          const needsApprover = nextNeedsApprover(next);
+          return res
+            .type("html")
+            .status(403)
+            .send(
+              loginPageHtml(
+                needsApprover
+                  ? "The Draft UI password cannot approve. Use the approval password."
+                  : "That password is for approvals only. Open the approval link you were sent.",
+                next,
+                { approver: needsApprover }
+              )
+            );
+        }
+        res.setHeader("Set-Cookie", cookiesOut);
         return res.redirect(302, next);
       }
 
-      res.type("html").status(401).send(loginPageHtml("Incorrect password.", next));
+      res
+        .type("html")
+        .status(401)
+        .send(
+          loginPageHtml("Incorrect password.", next, {
+            approver: nextNeedsApprover(next),
+          })
+        );
     });
 
     app.get(LOGOUT_PATH, (req, res) => {
@@ -408,7 +544,8 @@ export function createDraftUiAuth(opts = {}) {
   }
 
   return {
-    enabled: true,
+    enabled: draftEnabled,
+    approveEnabled,
     passwordLength,
     middleware,
     mountLoginRoutes,

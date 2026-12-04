@@ -22,9 +22,31 @@ export function signedPdfPathFor(docPath) {
   return docPath.replace(/\.doc$/i, SIGNED_PDF_SUFFIX);
 }
 
+const TOKEN_RE = /^[A-Za-z0-9_-]{8,}$/;
+
+/**
+ * Link-safe id for a Draft folder: base64url of the folder name. Only [A-Za-z0-9_-],
+ * so WhatsApp never sees spaces/parentheses and cannot cut the link short.
+ */
+export function folderToken(folderName) {
+  return Buffer.from(String(folderName), "utf8").toString("base64url");
+}
+
+export function folderFromToken(token) {
+  if (!TOKEN_RE.test(String(token ?? ""))) return null;
+  const name = Buffer.from(String(token), "base64url").toString("utf8");
+  return /\(Draft\)$/i.test(name) && !name.includes("\uFFFD") ? name : null;
+}
+
+/** Accepts a raw/decoded folder name or a folderToken(). */
+export function normalizeFolderRef(ref) {
+  const raw = String(ref ?? "").trim();
+  return folderFromToken(raw) ?? raw;
+}
+
 /** Only (Draft) folders directly under the Site Memo root can be previewed/approved. */
-export function resolveDraftFolder(folderName) {
-  const name = String(folderName ?? "").trim();
+export function resolveDraftFolder(folderRef) {
+  const name = normalizeFolderRef(folderRef);
   if (
     !name ||
     name === "." ||
@@ -74,7 +96,8 @@ export function writeApproval(docPath, record) {
 
 export const STATUS_LABELS = {
   draft: "Draft – not yet approved",
-  changes_requested: "Changes requested",
+  changes_requested: "Changes requested – edit and re-send",
+  changes_edited: "Edited since changes requested – re-send for approval",
   approved: "Approved – awaiting send",
   approved_stale: "Approved, but .doc edited since – re-approve",
 };
@@ -90,6 +113,7 @@ export function approvalStatus(docPath, record = readApproval(docPath)) {
     approvedAt: record?.approvedAt || null,
     signedDate: record?.signedDate || null,
     note: record?.note || "",
+    changesRequestedAt: record?.changesRequestedAt || null,
   };
   let state = "draft";
   if (record?.status === "approved" && fs.existsSync(pdfPath)) {
@@ -102,12 +126,20 @@ export function approvalStatus(docPath, record = readApproval(docPath)) {
     state = stale ? "approved_stale" : "approved";
   } else if (record?.status === "changes_requested") {
     state = "changes_requested";
+    try {
+      if (record.docSha256AtRequest && sha256File(docPath) !== record.docSha256AtRequest) {
+        state = "changes_edited";
+      }
+    } catch {
+      state = "changes_requested";
+    }
   }
   return {
     ...base,
     state,
     label: STATUS_LABELS[state],
     hasSignedPdf: state === "approved" || state === "approved_stale",
+    needsCreatorEdit: state === "changes_requested",
   };
 }
 

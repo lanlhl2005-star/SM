@@ -11,7 +11,9 @@ import { STAMP_PNG, buildSignedPdf, pngDataUri, renderPdf } from "./signoff-pdf.
 import {
   SignoffError,
   approvalStatus,
+  folderToken,
   listDrafts,
+  normalizeFolderRef,
   readApproval,
   resolveDraftFolder,
   sha256File,
@@ -31,8 +33,14 @@ export const deps = { renderPdf };
 
 const inFlight = new Set();
 
+/** Shared with KS Ho (signer). Token path: no spaces/parentheses for WhatsApp. */
 export function approveUrlPath(folder) {
-  return `/approve/${encodeURIComponent(folder)}`;
+  return `/approve/${folderToken(folder)}`;
+}
+
+/** Read-only page for the draft's author. */
+export function previewUrlPath(folder) {
+  return `/preview/${folderToken(folder)}`;
 }
 
 export function draftSummary(folder) {
@@ -42,6 +50,8 @@ export function draftSummary(folder) {
     docFile: r.docFile,
     docPath: r.docPath,
     approvePath: approveUrlPath(r.folder),
+    previewPath: previewUrlPath(r.folder),
+    token: folderToken(r.folder),
     status: approvalStatus(r.docPath),
   };
 }
@@ -73,7 +83,7 @@ export function draftPreview(folder) {
         caption: b.caption,
         images: b.images.map(
           (_, ii) =>
-            `/api/drafts/${encodeURIComponent(r.folder)}/photo/${bi}/${ii}`
+            `/api/drafts/${folderToken(r.folder)}/photo/${bi}/${ii}`
         ),
       })),
     };
@@ -96,7 +106,8 @@ export function draftHtml(folder) {
   return readDocHtml(resolveDraftFolder(folder).docPath);
 }
 
-function withLock(folder, fn) {
+function withLock(folderRef, fn) {
+  const folder = normalizeFolderRef(folderRef);
   if (inFlight.has(folder)) {
     throw new SignoffError("Another approval is in progress for this draft", 409, "BUSY");
   }
@@ -156,20 +167,30 @@ export function approveDraft(folder, input = {}) {
   });
 }
 
+/**
+ * Signer sends the memo back to its author. The memo becomes editable again
+ * (`changes_requested`): any signed PDF is archived (no longer the approved
+ * deliverable) and the approval record is replaced, so the author edits the
+ * .doc and re-sends the same link. The signer's note is guidance only.
+ */
 export function requestChanges(folder, input = {}) {
   const r = resolveDraftFolder(folder);
-  if (approvalStatus(r.docPath).state === "approved") {
-    throw new SignoffError("Already approved", 409, "ALREADY_APPROVED");
+  const current = approvalStatus(r.docPath);
+  let supersededPdf = null;
+  if (current.hasSignedPdf && fs.existsSync(current.pdfPath)) {
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
+    supersededPdf = current.pdfPath.replace(/_signed\.pdf$/i, `_signed_superseded_${stamp}.pdf`);
+    fs.renameSync(current.pdfPath, supersededPdf);
   }
-  const prev = readApproval(r.docPath) || {};
   writeApproval(r.docPath, {
-    ...prev,
     version: 1,
     status: "changes_requested",
     note: String(input.note ?? "").trim().slice(0, 2000),
     changesRequestedAt: new Date().toISOString(),
     requestedBy: signer().name,
     docFile: r.docFile,
+    docSha256AtRequest: sha256File(r.docPath),
+    ...(supersededPdf ? { supersededPdf: path.basename(supersededPdf) } : {}),
   });
   return draftSummary(folder);
 }
@@ -198,9 +219,9 @@ export function mountSignoffRoutes(app, { staticDir }) {
     }
   };
 
-  app.get("/approve/:folder", (req, res) => {
-    res.sendFile(path.join(staticDir, "approve.html"));
-  });
+  const page = (_req, res) => res.sendFile(path.join(staticDir, "approve.html"));
+  app.get("/approve/:folder", page);
+  app.get("/preview/:folder", page);
 
   app.get(
     "/api/drafts",
@@ -211,6 +232,8 @@ export function mountSignoffRoutes(app, { staticDir }) {
           folder: d.folder,
           docFile: d.docFile,
           approvePath: approveUrlPath(d.folder),
+          previewPath: previewUrlPath(d.folder),
+          token: folderToken(d.folder),
           status: d.status,
         })),
       });
