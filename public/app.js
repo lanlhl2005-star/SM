@@ -874,7 +874,7 @@ function renderApprovalActions(root, folder, approvePath, previewPath) {
   hint.className = "hint";
   hint.textContent = isLocalOrigin(url)
     ? `Link: ${url} — this only works on this PC. For a phone, open Draft UI through the tunnel (npm run tunnel) or set PUBLIC_BASE_URL in .env.`
-    : `Link for KS Ho: ${url} (password required; only KS Ho approves)`;
+    : `Link for KS Ho: ${url} (opens with the link; Approve needs the approve password)`;
   root.append(hint);
 }
 

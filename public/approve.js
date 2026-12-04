@@ -25,13 +25,45 @@ function todayDdMmYyyy() {
 
 async function call(path, options) {
   const res = await fetch(path, options);
-  if (res.status === 401) {
-    location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
-    throw new Error("Sign in required");
-  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (!res.ok) {
+    const err = new Error(data.error || res.statusText);
+    err.code = data.code || "";
+    throw err;
+  }
   return data;
+}
+
+function passwordField(d) {
+  if (!d.approveAuth?.required) return "";
+  return `<label class="field">Approve password (needed to approve or request changes)
+      <input id="approvePw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" />
+    </label>`;
+}
+
+function readApprovePassword(msg) {
+  const el = document.getElementById("approvePw");
+  if (!el) return { ok: true, value: "" };
+  const value = el.value.trim();
+  if (!value) {
+    msg.textContent = "Enter the approve password first.";
+    msg.className = "msg error";
+    el.focus();
+    return { ok: false, value: "" };
+  }
+  return { ok: true, value };
+}
+
+function onActionError(err, msg) {
+  msg.textContent = String(err.message || err);
+  msg.className = "msg error";
+  if (/^APPROVE_PASSWORD/.test(err.code || "")) {
+    const el = document.getElementById("approvePw");
+    if (el) {
+      el.value = "";
+      el.focus();
+    }
+  }
 }
 
 function metaRow(label, value) {
@@ -85,7 +117,7 @@ function statusCard(d) {
         ? `<p class="msg">The memo was edited after changes were requested.</p>`
         : "";
   const readOnly = previewOnly
-    ? `<p class="msg">Read-only preview. Only the project in charge approves, using the approval link.</p>`
+    ? `<p class="msg">Read-only preview. Only the project in charge approves, using the approval link and password.</p>`
     : "";
   return `<section class="card">
     <span class="badge ${esc(s.state)}">${esc(s.label)}</span>${guide}${readOnly}
@@ -112,6 +144,7 @@ function signCard(d) {
     <label class="field">Note (optional; used with Request changes)
       <textarea id="noteInput" rows="2"></textarea>
     </label>
+    ${passwordField(d)}
     <div class="actions">
       <button type="button" class="btn primary" id="approveBtn" disabled>Approve and sign</button>
       <button type="button" class="btn" id="changesBtn">Request changes</button>
@@ -120,13 +153,14 @@ function signCard(d) {
   </section>`;
 }
 
-function withdrawCard() {
+function withdrawCard(d) {
   return `<section class="card" id="signCard">
     <h2>Request changes</h2>
     <p class="memo-ref">Approved. Requesting changes withdraws the signed PDF and returns the memo to the author to edit.</p>
     <label class="field">Note for the author (optional)
       <textarea id="noteInput" rows="2"></textarea>
     </label>
+    ${passwordField(d)}
     <div class="actions"><button type="button" class="btn" id="changesBtn">Request changes</button></div>
     <p class="msg" id="msg" role="status"></p>
   </section>`;
@@ -136,6 +170,8 @@ function bindWithdraw() {
   const btn = document.getElementById("changesBtn");
   const msg = document.getElementById("msg");
   btn.addEventListener("click", async () => {
+    const pw = readApprovePassword(msg);
+    if (!pw.ok) return;
     if (!confirm("Withdraw the signed PDF and request changes?")) return;
     btn.disabled = true;
     msg.textContent = "Sending…";
@@ -143,12 +179,14 @@ function bindWithdraw() {
       await call(`${apiBase}/request-changes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ note: document.getElementById("noteInput").value }),
+        body: JSON.stringify({
+          note: document.getElementById("noteInput").value,
+          approvePassword: pw.value,
+        }),
       });
       await load();
     } catch (err) {
-      msg.textContent = String(err.message || err);
-      msg.className = "msg error";
+      onActionError(err, msg);
       btn.disabled = false;
     }
   });
@@ -187,7 +225,7 @@ function bindSign(d) {
       });
       await load();
     } catch (err) {
-      setMsg(String(err.message || err), "error");
+      onActionError(err, msg);
       approveBtn.disabled = pad.isEmpty();
       changesBtn.disabled = false;
     }
@@ -196,16 +234,24 @@ function bindSign(d) {
   approveBtn.addEventListener("click", () => {
     const signature = pad.toPngDataUrl();
     if (!signature) return setMsg("Please sign first.", "error");
+    const pw = readApprovePassword(msg);
+    if (!pw.ok) return;
     setMsg("Generating signed PDF…");
     send("approve", {
+      approvePassword: pw.value,
       signature,
       date: document.getElementById("dateInput").value.trim(),
       note: document.getElementById("noteInput").value,
     });
   });
   changesBtn.addEventListener("click", () => {
+    const pw = readApprovePassword(msg);
+    if (!pw.ok) return;
     setMsg("Sending…");
-    send("request-changes", { note: document.getElementById("noteInput").value });
+    send("request-changes", {
+      approvePassword: pw.value,
+      note: document.getElementById("noteInput").value,
+    });
   });
 }
 
@@ -215,7 +261,7 @@ async function load() {
     document.title = `${d.folder} — ${previewOnly ? "preview" : "approve"}`;
     const approved = d.status.state === "approved";
     let action = "";
-    if (!previewOnly) action = approved ? withdrawCard() : signCard(d);
+    if (!previewOnly) action = approved ? withdrawCard(d) : signCard(d);
     app.innerHTML = statusCard(d) + previewHtml(d) + action;
     if (!previewOnly) {
       if (approved) bindWithdraw();

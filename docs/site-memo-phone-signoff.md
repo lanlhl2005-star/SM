@@ -6,7 +6,7 @@ Last step before send-out: the fixed signer **KS Ho — Senior Technical Manager
 
 1. Author creates/edits the Draft `.doc` as before (Word-editable).
 2. Draft UI → **Send for approval** (share) or **Copy link** (after Create Draft, or in section 4 for any existing Draft). The link is `…/approve/<token>`, where `<token>` is the base64url of the folder name (only `A-Za-z0-9_-`: no spaces or parentheses, so WhatsApp cannot cut it at `SM-15`). The author's **Open preview (read-only)** (`/preview/<token>`) has no Approve button or signature pad. KS Ho uses the shared approve link.
-3. Approver opens the link (login first: `DRAFT_UI_PASSWORD`, or `APPROVE_UI_PASSWORD` if set), checks Subject / From / meta / body / photos + captions, draws the signature (required), confirms the date (default today), then **Approve and sign** or **Request changes** (optional note).
+3. Approver opens the link (no login needed to view), checks Subject / From / meta / body / photos + captions, draws the signature (required), confirms the date (default today), types the approve password in the field above the buttons, then taps **Approve and sign** or **Request changes** (optional note).
 4. On approve the server writes next to the `.doc` (folder stays `(Draft)`):
    - `Site_Memo_LK-P01043-SM-NNN_signed.pdf` — letterhead on every page, stamp + drawn signature above `KS Ho / Senior Technical Manager`, plus "Date signed".
    - `Site_Memo_LK-P01043-SM-NNN.approval.json` — `status`, `approvedBy`, `approvedByTitle`, `approvedAt`, `signedDate`, `pdfPath`, `docSha256`, `note`.
@@ -18,8 +18,9 @@ Last step before send-out: the fixed signer **KS Ho — Senior Technical Manager
 
 ### Authentication and roles
 
-- `/approve/*`, `/preview/*`, `/api/drafts/*` and static assets all require the Draft UI session; there is no bypass. With no password configured the whole UI is open (existing behaviour) — set `DRAFT_UI_PASSWORD` before sharing a link.
-- Optional `APPROVE_UI_PASSWORD`: `/approve/*` and `POST …/approve` / `…/request-changes` need a separate approver cookie (`sm_approve_auth_v1`); the Draft UI password is rejected there. An approver-only session can read just the memo being signed. Give this password to KS Ho only.
+- **View needs only the link.** `GET /approve/<token>`, `/preview/<token>`, `/approve.*` assets, `/signature-pad.mjs` and `GET /api/drafts/<token>[/photo/…|/doc-view|/signed-pdf]` skip the Draft UI login (only for a valid `(Draft)` token; legacy percent-encoded folder links and `GET /api/drafts` still need the Draft UI session). The token is the base64url of the folder name, so treat the link as semi-private and share it only with KS Ho.
+- **Acting needs the approve password.** `POST …/approve` and `POST …/request-changes` need the password in the JSON body (`approvePassword`) or the `X-Approve-Password` header, checked per request (no session cookie): `APPROVE_UI_PASSWORD` if set, else `DRAFT_UI_PASSWORD` if set, else open (dev). A Draft UI session cookie alone never approves; with `APPROVE_UI_PASSWORD` set the Draft password is rejected. Responses: `401 APPROVE_PASSWORD_REQUIRED` / `APPROVE_PASSWORD_INVALID`, `429 APPROVE_PASSWORD_LOCKED` (8 wrong tries per 10 min per IP). `GET /api/drafts/<token>` returns `approveAuth.required` so the page shows the password field only when a password is configured.
+- With no password configured anywhere the whole UI and approve actions are open (existing behaviour) — set `APPROVE_UI_PASSWORD` (and `DRAFT_UI_PASSWORD`) before sharing a link.
 - Legacy links with a percent-encoded folder (`/approve/SM-15%204567%20%28Draft%29`) still work; the server accepts folder names or tokens in every `:folder` route.
 
 Status labels: `Draft – not yet approved`, `Changes requested – edit and re-send`, `Edited since changes requested – re-send for approval`, `Approved – awaiting send`, `Approved, but .doc edited since – re-approve` (the `.doc` hash no longer matches the sidecar; approving again overwrites the PDF).
@@ -38,7 +39,7 @@ Limits: the preview and PDF read the Draft's Word-HTML. If Word re-saves the `.d
 
 | File | Role |
 | --- | --- |
-| `src/signoff.js` | approve / request-changes / preview logic + Express routes (behind the Draft UI auth gate) |
+| `src/signoff.js` | approve / request-changes / preview logic + Express routes (view by link token; actions behind the approve password) |
 | `src/signoff-pdf.js` | stamp + signature overlay HTML, browser discovery, PDF render |
 | `src/signoff-store.js` | Draft folder lookup (Draft only), sidecar read/write, status |
 | `src/signature.js` | signature PNG validation (must contain ink), date parsing |

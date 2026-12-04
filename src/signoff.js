@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config.js";
+import {
+  createApproveGate,
+  resolveApproveUiPassword,
+  resolveDraftUiPassword,
+} from "./draft-ui-auth.js";
 import { decodeDataUri, parseSiteMemoHtml, readDocHtml } from "./memo-parse.js";
 import {
   decodeSignatureDataUrl,
@@ -209,8 +214,17 @@ function sendError(res, err) {
   res.status(status).json({ error: String(err.message || err), code: err.code || null });
 }
 
-/** Mount after the Draft UI auth gate so every route needs the same password. */
-export function mountSignoffRoutes(app, { staticDir }) {
+/**
+ * Mount after the Draft UI auth gate. Viewing a memo needs only its link token;
+ * Approve / Request changes need the approve password (see createApproveGate).
+ */
+export function mountSignoffRoutes(app, { staticDir, approveGate }) {
+  const gate =
+    approveGate ||
+    createApproveGate({
+      approvePassword: resolveApproveUiPassword(),
+      draftPassword: resolveDraftUiPassword(),
+    });
   const wrap = (fn) => async (req, res) => {
     try {
       await fn(req, res);
@@ -240,7 +254,15 @@ export function mountSignoffRoutes(app, { staticDir }) {
     })
   );
 
-  app.get("/api/drafts/:folder", wrap((req, res) => res.json(draftPreview(req.params.folder))));
+  app.get(
+    "/api/drafts/:folder",
+    wrap((req, res) =>
+      res.json({
+        ...draftPreview(req.params.folder),
+        approveAuth: { required: gate.required },
+      })
+    )
+  );
 
   app.get(
     "/api/drafts/:folder/photo/:block/:image",
@@ -266,6 +288,7 @@ export function mountSignoffRoutes(app, { staticDir }) {
 
   app.post(
     "/api/drafts/:folder/approve",
+    gate.middleware,
     wrap(async (req, res) => {
       res.status(201).json(await approveDraft(req.params.folder, req.body || {}));
     })
@@ -273,6 +296,7 @@ export function mountSignoffRoutes(app, { staticDir }) {
 
   app.post(
     "/api/drafts/:folder/request-changes",
+    gate.middleware,
     wrap((req, res) => {
       res.json(requestChanges(req.params.folder, req.body || {}));
     })
