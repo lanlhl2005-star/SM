@@ -172,6 +172,16 @@
           <button type="button" id="submitBtn" class="btn btn-primary">Create Draft .doc</button>
         </div>
         <pre id="result" class="result" hidden></pre>
+        <div id="afterCreate" class="after-create" hidden></div>
+      </section>
+
+      <section class="panel" aria-labelledby="drafts-heading">
+        <h2 id="drafts-heading">4. Drafts &amp; approval</h2>
+        <p class="hint">Edit the Draft <code>.doc</code> in Word as usual. When ready, <b>Send for approval</b> gives KS Ho a phone page to review and sign. Approval writes a signed PDF next to the <code>.doc</code> (folder stays <code>(Draft)</code>). Rename to <code>(Submitted)</code> yourself after sending.</p>
+        <div class="select-actions">
+          <button type="button" id="refreshDraftsBtn" class="btn btn-ghost">Refresh list</button>
+        </div>
+        <div id="draftList" class="draft-list"><p class="hint">Loading drafts…</p></div>
       </section>
     </main>
   </div>

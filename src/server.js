@@ -15,6 +15,7 @@ import {
   resolveDraftUiPassword,
 } from "./draft-ui-auth.js";
 import { fromChoices } from "./from-options.js";
+import { mountSignoffRoutes } from "./signoff.js";
 import { formatDocSeq, formatFolderNn, nextMemoSequence } from "./memo-number.js";
 import { MAX_UPLOAD_BYTES, UPLOAD_GROUP, saveLocalUpload } from "./uploads.js";
 import {
@@ -61,6 +62,8 @@ export function createApp(opts = {}) {
   draftUiAuth.mountLoginRoutes(app);
   app.use(draftUiAuth.middleware);
   app.use(express.static(staticDir));
+
+  mountSignoffRoutes(app, { staticDir });
 
   app.get("/api/health", (_req, res) => {
     const seq = nextMemoSequence();
@@ -152,6 +155,7 @@ export function createApp(opts = {}) {
       projectLocked: config.projectLocked,
       from: fromChoices(),
       uploadGroup: UPLOAD_GROUP,
+      publicBaseUrl: String(process.env.PUBLIC_BASE_URL || "").trim().replace(/\/+$/, ""),
       date: `${dd}/${mm}/${yyyy}`,
       next: {
         sequence: seq,

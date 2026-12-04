@@ -1,0 +1,144 @@
+:root {
+  --bg: #eef2f5;
+  --card: #fff;
+  --ink: #1a2430;
+  --muted: #5a6a7a;
+  --line: #c5d0da;
+  --accent: #1f4f7a;
+  --ok: #1b6b3a;
+  --warn: #a15c00;
+  --err: #a02020;
+  font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem max(1rem, env(safe-area-inset-right)) 0.7rem max(1rem, env(safe-area-inset-left));
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+.bar .back { color: var(--accent); text-decoration: none; font-size: 0.95rem; }
+.bar-title { font-weight: 650; }
+
+.wrap {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 0.75rem max(0.75rem, env(safe-area-inset-right)) 4rem max(0.75rem, env(safe-area-inset-left));
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+  margin-bottom: 0.75rem;
+}
+.card h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+
+.badge {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: #e5ecf2;
+  color: var(--accent);
+}
+.badge.approved { background: #dff1e5; color: var(--ok); }
+.badge.approved_stale, .badge.changes_requested { background: #fbeed6; color: var(--warn); }
+
+.memo-ref { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.9rem; word-break: break-word; }
+
+dl.meta { display: grid; grid-template-columns: 5.5rem 1fr; gap: 0.3rem 0.6rem; margin: 0; }
+dl.meta dt { color: var(--muted); font-size: 0.9rem; }
+dl.meta dd { margin: 0; word-break: break-word; }
+
+.subject { font-size: 1.15rem; font-weight: 650; margin: 0.25rem 0 0.5rem; word-break: break-word; }
+.body p { margin: 0 0 0.45rem; white-space: pre-wrap; word-break: break-word; }
+
+.photo { margin: 0 0 0.85rem; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.photo .imgs { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 2px; background: #f3f5f7; }
+.photo img { width: 100%; height: auto; display: block; }
+.photo figcaption { padding: 0.5rem 0.65rem; border-top: 1px solid var(--line); }
+
+.link { color: var(--accent); }
+
+label.field { display: block; margin: 0.6rem 0; font-size: 0.9rem; color: var(--muted); }
+label.field input, label.field textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.signer { margin: 0 0 0.5rem; }
+.pad-wrap { position: relative; }
+#sigPad {
+  display: block;
+  width: 100%;
+  height: 11rem;
+  border: 2px dashed var(--line);
+  border-radius: 8px;
+  background: #fff;
+  touch-action: none;
+  cursor: crosshair;
+}
+#sigPad.signed { border-style: solid; border-color: var(--accent); }
+.pad-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #9aa8b5;
+  pointer-events: none;
+  font-size: 1.05rem;
+}
+.pad-hint[hidden] { display: none; }
+.pad-row { display: flex; justify-content: space-between; align-items: center; margin-top: 0.4rem; }
+
+.actions { display: grid; gap: 0.6rem; margin-top: 0.8rem; }
+.btn {
+  min-height: 3rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 1.05rem;
+  cursor: pointer;
+  background: #fff;
+  color: var(--accent);
+  text-align: center;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn.primary { background: var(--accent); color: #fff; font-weight: 650; }
+.btn.small { min-height: 2.2rem; font-size: 0.9rem; padding: 0.25rem 0.8rem; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.msg { margin: 0.6rem 0 0; }
+.msg.error { color: var(--err); }
+.msg.ok { color: var(--ok); }
+.note { background: #fbeed6; border-radius: 6px; padding: 0.5rem 0.65rem; margin-top: 0.5rem; white-space: pre-wrap; }

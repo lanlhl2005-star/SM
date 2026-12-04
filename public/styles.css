@@ -1120,3 +1120,61 @@ h2 {
 .upload-status.error {
   color: #a02020;
 }
+
+.after-create {
+  margin-top: 0.75rem;
+}
+
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.approval-actions a.btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.draft-list {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+}
+
+.draft-item {
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.draft-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  justify-content: space-between;
+  word-break: break-word;
+}
+
+.status-badge {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: #e5ecf2;
+  color: var(--accent);
+}
+
+.status-badge.approved {
+  background: #dff1e5;
+  color: var(--ok);
+}
+
+.status-badge.approved_stale,
+.status-badge.changes_requested {
+  background: #fbeed6;
+  color: #a15c00;
+}
