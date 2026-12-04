@@ -11,6 +11,7 @@ import {
 } from "./config.js";
 import { createDraftMemo } from "./create-draft.js";
 import {
+  createApproveGate,
   createDraftUiAuth,
   resolveApproveUiPassword,
   resolveDraftUiPassword,
@@ -43,7 +44,7 @@ const publicDir = path.join(__dirname, "..", "public");
 
 /**
  * Build the Draft UI Express app (no listen). Exported for auth regression tests.
- * @param {{ password?: string, publicDir?: string }} [opts]
+ * @param {{ password?: string, approvePassword?: string, publicDir?: string }} [opts]
  */
 export function createApp(opts = {}) {
   const password = String(
@@ -54,7 +55,11 @@ export function createApp(opts = {}) {
       ? opts.approvePassword
       : resolveApproveUiPassword()
   ).trim();
-  const draftUiAuth = createDraftUiAuth({ password, approvePassword });
+  const draftUiAuth = createDraftUiAuth({ password });
+  const approveGate = createApproveGate({
+    approvePassword,
+    draftPassword: password,
+  });
   const staticDir = opts.publicDir || publicDir;
 
   const app = express();
@@ -69,7 +74,7 @@ export function createApp(opts = {}) {
   app.use(draftUiAuth.middleware);
   app.use(express.static(staticDir));
 
-  mountSignoffRoutes(app, { staticDir });
+  mountSignoffRoutes(app, { staticDir, approveGate });
 
   app.get("/api/health", (_req, res) => {
     const seq = nextMemoSequence();
@@ -213,10 +218,32 @@ export function createApp(opts = {}) {
     res.json({ path: p, exists: true });
   });
 
-  return { app, draftUiAuth, passwordEnabled: draftUiAuth.enabled };
+  return {
+    app,
+    draftUiAuth,
+    approveGate,
+    passwordEnabled: draftUiAuth.enabled,
+  };
 }
 
-function printStartupBanner(draftUiAuth) {
+function printApproveBanner(approveGate) {
+  console.log(
+    "  approve page: opens with the link token (no login); Approve / Request changes need a password"
+  );
+  if (approveGate.source === "approve") {
+    console.log("  approve action: APPROVE_UI_PASSWORD required (Draft UI password cannot approve)");
+  } else if (approveGate.source === "draft") {
+    console.log(
+      "  approve action: APPROVE_UI_PASSWORD unset — DRAFT_UI_PASSWORD required (set APPROVE_UI_PASSWORD to separate the signer)"
+    );
+  } else {
+    console.warn(
+      "  approve action: OPEN (no APPROVE_UI_PASSWORD / DRAFT_UI_PASSWORD) — set one before sharing a link"
+    );
+  }
+}
+
+function printStartupBanner(draftUiAuth, approveGate) {
   if (!envFileExists) {
     console.warn("");
     console.warn("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!");
@@ -239,25 +266,12 @@ function printStartupBanner(draftUiAuth) {
     console.log(
       "  auth: session cookie sm_draft_auth_v2 — old cookies ignored; use /logout or ?logout=1"
     );
-    if (draftUiAuth.approveEnabled) {
-      console.log(
-        "  approve: separate APPROVE_UI_PASSWORD — Draft UI password cannot sign (/approve/* only)"
-      );
-    } else {
-      console.log(
-        "  approve: /approve/* uses the same Draft UI password (set APPROVE_UI_PASSWORD to separate signer)"
-      );
-    }
   } else {
     console.log(
       "  auth: OFF (no DRAFT_UI_PASSWORD — open local access; set password before tunnel)"
     );
-    console.log(
-      draftUiAuth.approveEnabled
-        ? "  approve: /approve/* requires APPROVE_UI_PASSWORD"
-        : "  approve: /approve/* is OPEN too (no password) — set DRAFT_UI_PASSWORD before sharing a link"
-    );
   }
+  printApproveBanner(approveGate);
   if (!draftUiAuth.enabled && envFileExists) {
     const appliedKeys = Object.keys(dotEnvLoad.applied || {});
     const touchedAuth = appliedKeys.some((k) =>
@@ -308,8 +322,8 @@ const isMain =
 
 if (isMain) {
   ensureRoots();
-  const { app, draftUiAuth } = createApp();
+  const { app, draftUiAuth, approveGate } = createApp();
   app.listen(config.port, config.host, () => {
-    printStartupBanner(draftUiAuth);
+    printStartupBanner(draftUiAuth, approveGate);
   });
 }

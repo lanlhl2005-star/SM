@@ -329,12 +329,18 @@ test("approve routes share the Draft UI password gate and work end to end", asyn
           headers: H,
           body: JSON.stringify({ signature: sigUrl({ ink: false }) }),
         });
-        assert.equal(blank.status, 400);
+        assert.equal(blank.status, 401, "Draft session alone cannot approve");
+        const blankPw = await fetch(`${url}/approve`, {
+          method: "POST",
+          headers: H,
+          body: JSON.stringify({ signature: sigUrl({ ink: false }), approvePassword: "pw-test" }),
+        });
+        assert.equal(blankPw.status, 400);
 
         const ok = await fetch(`${url}/approve`, {
           method: "POST",
           headers: H,
-          body: JSON.stringify({ signature: sigUrl(), date: "04/12/2026" }),
+          body: JSON.stringify({ signature: sigUrl(), date: "04/12/2026", approvePassword: "pw-test" }),
         });
         assert.equal(ok.status, 201);
         const body = await ok.json();
@@ -463,27 +469,35 @@ test("request changes returns memo to editable state; edit then re-approve works
   });
 });
 
-test("approve + preview pages require login with DRAFT_UI_PASSWORD; no static bypass", async () => {
+test("token link views the memo without any login; other routes stay gated", async () => {
   await withTempMemoRoot(async () => {
     const made = makeDraft();
     const tok = folderToken(made.folder_name);
-    await withServer2({ password: "pw", approvePassword: "" }, async (base) => {
-      for (const p of [`/approve/${tok}`, `/preview/${tok}`, "/approve.html", "/approve.js", "/approve.css"]) {
-        const r = await fetch(`${base}${p}`, { redirect: "manual" });
-        assert.equal(r.status, 302, p);
-        assert.match(r.headers.get("location"), /^\/login\?next=/);
-      }
-      const r = await fetch(`${base}/api/drafts/${tok}`);
-      assert.equal(r.status, 401);
-      const post = await fetch(`${base}/api/drafts/${tok}/approve`, { method: "POST" });
-      assert.equal(post.status, 401);
-      const { cookie } = await loginCookie(base, "pw", `/approve/${tok}`);
-      assert.equal((await fetch(`${base}/approve/${tok}`, { headers: { Cookie: cookie } })).status, 200);
-    });
+    for (const approvePassword of ["", "signer-pw"]) {
+      await withServer2({ password: "pw", approvePassword }, async (base) => {
+        for (const p of [`/approve/${tok}`, `/preview/${tok}`, "/approve.html", "/approve.js", "/approve.css", "/signature-pad.mjs"]) {
+          assert.equal((await fetch(`${base}${p}`, { redirect: "manual" })).status, 200, p);
+        }
+        const api = await fetch(`${base}/api/drafts/${tok}`);
+        assert.equal(api.status, 200);
+        const d = await api.json();
+        assert.equal(d.approveAuth.required, true);
+        assert.equal((await fetch(`${base}${d.preview.photoBlocks[0].images[0]}`)).status, 200);
+        assert.equal((await fetch(`${base}/api/drafts/${tok}/doc-view`)).status, 200);
+
+        for (const p of ["/", "/api/drafts", "/api/defaults", "/styles.css", `/approve/${encodeURIComponent(made.folder_name)}`]) {
+          const r = await fetch(`${base}${p}`, { redirect: "manual" });
+          assert.ok([302, 401].includes(r.status), `${p} must stay gated, got ${r.status}`);
+        }
+        const bogus = await fetch(`${base}/approve/${folderToken("not a draft")}`, { redirect: "manual" });
+        assert.equal(bogus.status, 302);
+        assert.equal((await fetch(`${base}/api/drafts/${tok}/approve`, { method: "GET" })).status, 401);
+      });
+    }
   });
 });
 
-test("APPROVE_UI_PASSWORD separates signer from the draft author", async () => {
+test("Approve and Request changes need the approve password; draft password/session cannot approve", async () => {
   await withTempMemoRoot(async () => {
     const made = makeDraft();
     const tok = folderToken(made.folder_name);
@@ -494,39 +508,89 @@ test("APPROVE_UI_PASSWORD separates signer from the draft author", async () => {
     };
     try {
       await withServer2({ password: "author-pw", approvePassword: "signer-pw" }, async (base) => {
+        const J = { "Content-Type": "application/json" };
+        const post = (action, extra, headers = {}) =>
+          fetch(`${base}/api/drafts/${tok}/${action}`, {
+            method: "POST",
+            headers: { ...J, ...headers },
+            body: JSON.stringify({ signature: sigUrl(), date: "04/12/2026", ...extra }),
+          });
         const author = (await loginCookie(base, "author-pw")).cookie;
-        const A = { Cookie: author, "Content-Type": "application/json" };
-        assert.equal((await fetch(`${base}/preview/${tok}`, { headers: A })).status, 200);
-        assert.equal((await fetch(`${base}/api/drafts`, { headers: A })).status, 200);
-        const page = await fetch(`${base}/approve/${tok}`, { headers: A, redirect: "manual" });
-        assert.equal(page.status, 302);
-        const body = JSON.stringify({ signature: sigUrl(), date: "04/12/2026" });
-        assert.equal((await fetch(`${base}/api/drafts/${tok}/approve`, { method: "POST", headers: A, body })).status, 401);
-        assert.equal((await fetch(`${base}/api/drafts/${tok}/request-changes`, { method: "POST", headers: A, body: "{}" })).status, 401);
+
+        for (const action of ["approve", "request-changes"]) {
+          const none = await post(action, {});
+          assert.equal(none.status, 401, action);
+          assert.equal((await none.json()).code, "APPROVE_PASSWORD_REQUIRED");
+          const cookieOnly = await post(action, {}, { Cookie: author });
+          assert.equal(cookieOnly.status, 401, `${action}: draft session must not approve`);
+          const draftPw = await post(action, { approvePassword: "author-pw" }, { Cookie: author });
+          assert.equal(draftPw.status, 401, `${action}: draft password must not approve`);
+          assert.equal((await draftPw.json()).code, "APPROVE_PASSWORD_INVALID");
+        }
         assert.equal(approvalStatus(made.file_path).state, "draft");
 
-        const loop = await fetch(`${base}/login?next=${encodeURIComponent(`/approve/${tok}`)}`, { headers: A, redirect: "manual" });
-        assert.equal(loop.status, 200, "author cookie must not redirect-loop on the approve login page");
-        assert.match(await loop.text(), /approval password/);
-        const wrong = await loginCookie(base, "author-pw", `/approve/${tok}`);
-        assert.equal(wrong.res.status, 403);
-        assert.equal(wrong.cookie, "");
+        const changes = await post("request-changes", { approvePassword: "signer-pw", note: "fix" });
+        assert.equal(changes.status, 200);
+        assert.equal(approvalStatus(made.file_path).state, "changes_requested");
 
-        const signer = (await loginCookie(base, "signer-pw", `/approve/${tok}`)).cookie;
-        assert.ok(signer);
-        const S = { Cookie: signer, "Content-Type": "application/json" };
-        assert.equal((await fetch(`${base}/approve/${tok}`, { headers: S })).status, 200);
-        const d = await (await fetch(`${base}/api/drafts/${tok}`, { headers: S })).json();
-        assert.equal((await fetch(`${base}${d.preview.photoBlocks[0].images[0]}`, { headers: S })).status, 200);
-        assert.equal((await fetch(`${base}/api/drafts`, { headers: S })).status, 401);
-        assert.equal((await fetch(`${base}/`, { headers: S, redirect: "manual" })).status, 302);
-        assert.equal((await fetch(`${base}/api/defaults`, { headers: S })).status, 401);
-        const ok = await fetch(`${base}/api/drafts/${tok}/approve`, { method: "POST", headers: S, body });
-        assert.equal(ok.status, 201);
+        const viaHeader = await post("approve", {}, { "X-Approve-Password": "signer-pw" });
+        assert.equal(viaHeader.status, 201);
         assert.equal(approvalStatus(made.file_path).state, "approved");
       });
     } finally {
       deps.renderPdf = real;
     }
+  });
+});
+
+test("approve password falls back: APPROVE → DRAFT → open", async () => {
+  await withTempMemoRoot(async () => {
+    const made = makeDraft();
+    const tok = folderToken(made.folder_name);
+    const real = deps.renderPdf;
+    deps.renderPdf = async (_h, out) => {
+      fs.writeFileSync(out, "%PDF-1.4 stub");
+      return { pdfPath: out };
+    };
+    const url = (base) => `${base}/api/drafts/${tok}/request-changes`;
+    const rc = (base, body) =>
+      fetch(url(base), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    try {
+      await withServer2({ password: "draft-pw", approvePassword: "" }, async (base) => {
+        assert.equal((await rc(base, {})).status, 401);
+        assert.equal((await rc(base, { approvePassword: "nope" })).status, 401);
+        assert.equal((await rc(base, { approvePassword: "draft-pw" })).status, 200);
+      });
+      await withServer2({ password: "", approvePassword: "signer-pw" }, async (base) => {
+        assert.equal((await rc(base, {})).status, 401);
+        assert.equal((await rc(base, { approvePassword: "signer-pw" })).status, 200);
+      });
+      await withServer2({ password: "", approvePassword: "" }, async (base) => {
+        const d = await (await fetch(`${base}/api/drafts/${tok}`)).json();
+        assert.equal(d.approveAuth.required, false);
+        assert.equal((await rc(base, {})).status, 200);
+      });
+    } finally {
+      deps.renderPdf = real;
+    }
+  });
+});
+
+test("wrong approve password attempts are throttled", async () => {
+  await withTempMemoRoot(async () => {
+    const made = makeDraft();
+    const tok = folderToken(made.folder_name);
+    await withServer2({ password: "", approvePassword: "signer-pw" }, async (base) => {
+      const attempt = (pw) =>
+        fetch(`${base}/api/drafts/${tok}/request-changes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ approvePassword: pw }),
+        });
+      for (let i = 0; i < 8; i++) assert.equal((await attempt("bad")).status, 401);
+      const locked = await attempt("signer-pw");
+      assert.equal(locked.status, 429);
+      assert.equal((await locked.json()).code, "APPROVE_PASSWORD_LOCKED");
+    });
   });
 });
