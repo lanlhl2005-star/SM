@@ -150,6 +150,8 @@ npm test
 
 The program **never** creates `(Submitted)` folders. After Word review, a human renames `(Draft)` → `(Submitted)`.
 
+5. **Send for approval** (shown after Create Draft, and per Draft in section 4) → phone-friendly preview + handwritten-signature approve page for KS Ho (same Draft UI password). Approve writes `Site_Memo_…-SM-{NNN}_signed.pdf` (company stamp + signature) and an `.approval.json` status file beside the `.doc`; the folder stays `(Draft)` and Draft UI shows **Approved – awaiting send**. Needs Microsoft Edge or Chrome on the PC for PDF rendering (`PDF_BROWSER_PATH` to override). Details: [docs/site-memo-phone-signoff.md](docs/site-memo-phone-signoff.md).
+
 ## Generator rules
 
 | Rule | Behavior |
@@ -182,6 +184,7 @@ The program **never** creates `(Submitted)` folders. After Word review, a human 
 | [docs/whatsapp-baileys-backup.md](docs/whatsapp-baileys-backup.md) | **Primary** Baileys linked-device backup, Windows link/daemon steps |
 | [docs/whatsapp-manual-intake-plan.md](docs/whatsapp-manual-intake-plan.md) | Manual WA backup → UI → Draft `.doc` |
 | [docs/whatsapp-desktop-backup-watch.md](docs/whatsapp-desktop-backup-watch.md) | Deprecated Desktop media watcher |
+| [docs/site-memo-phone-signoff.md](docs/site-memo-phone-signoff.md) | Phone preview + KS Ho signature approve → signed PDF |
 | [docs/site-memo-template-spec.md](docs/site-memo-template-spec.md) | Template structure & photo-block rules |
 | [docs/site-memo-field-map.json](docs/site-memo-field-map.json) | Machine-readable field map |
 | [docs/site-memo-template.doc](docs/site-memo-template.doc) | Blank `.doc` template (SM-005 styling) |

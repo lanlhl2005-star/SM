@@ -785,6 +785,114 @@ async function loadDefaults() {
   updateFolderPreview();
 }
 
+function approvalUrl(approvePath) {
+  const base = state.defaults?.publicBaseUrl || location.origin;
+  return `${base}${approvePath}`;
+}
+
+function isLocalOrigin(url) {
+  return /^https?:\/\/(localhost|127\.|\[::1\])/i.test(url);
+}
+
+/** "Send for approval": copy/share the phone approve URL, or open it. */
+function renderApprovalActions(root, folder, approvePath) {
+  const url = approvalUrl(approvePath);
+  root.innerHTML = "";
+  const row = document.createElement("div");
+  row.className = "approval-actions";
+
+  const send = document.createElement("button");
+  send.type = "button";
+  send.className = "btn btn-primary";
+  send.textContent = "Send for approval";
+  send.addEventListener("click", async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: folder, text: `Site Memo for approval: ${folder}`, url });
+        return;
+      }
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      send.textContent = "Link copied";
+    } catch {
+      window.prompt("Copy this approval link", url);
+    }
+    setTimeout(() => (send.textContent = "Send for approval"), 2500);
+  });
+
+  const open = document.createElement("a");
+  open.className = "btn btn-secondary";
+  open.href = approvePath;
+  open.target = "_blank";
+  open.rel = "noopener";
+  open.textContent = "Open preview / approve";
+
+  row.append(send, open);
+  root.append(row);
+
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  hint.textContent = isLocalOrigin(url)
+    ? `Link: ${url} — this only works on this PC. For a phone, open Draft UI through the tunnel (npm run tunnel) or set PUBLIC_BASE_URL in .env.`
+    : `Link: ${url} (same Draft UI password applies)`;
+  root.append(hint);
+}
+
+async function loadDrafts() {
+  const root = $("draftList");
+  try {
+    const data = await api("/api/drafts");
+    if (!data.drafts.length) {
+      root.innerHTML = '<p class="hint">No Draft memos yet.</p>';
+      return;
+    }
+    root.innerHTML = "";
+    for (const d of data.drafts) {
+      const item = document.createElement("div");
+      item.className = "draft-item";
+      const head = document.createElement("div");
+      head.className = "draft-head";
+      const name = document.createElement("b");
+      name.textContent = d.folder;
+      const badge = document.createElement("span");
+      badge.className = `status-badge ${d.status.state}`;
+      badge.textContent = d.status.label;
+      head.append(name, badge);
+      item.append(head);
+      if (d.status.note) {
+        const note = document.createElement("p");
+        note.className = "hint";
+        note.textContent = `Note: ${d.status.note}`;
+        item.append(note);
+      }
+      if (d.status.hasSignedPdf) {
+        const pdf = document.createElement("p");
+        pdf.className = "hint";
+        const a = document.createElement("a");
+        a.href = `/api/drafts/${encodeURIComponent(d.folder)}/signed-pdf`;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = d.status.pdfFile;
+        pdf.append("Signed PDF: ", a, ` — ${d.status.pdfPath}`);
+        item.append(pdf);
+      }
+      const actions = document.createElement("div");
+      renderApprovalActions(actions, d.folder, d.approvePath);
+      item.append(actions);
+      root.append(item);
+    }
+  } catch (err) {
+    root.innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "hint error";
+    p.textContent = String(err.message || err);
+    root.append(p);
+  }
+}
+
 async function submit() {
   const result = $("result");
   const btn = $("submitBtn");
@@ -827,7 +935,11 @@ async function submit() {
       `Memo #: ${created.memo_number}  (status Draft — never Submitted)\n` +
       `Photo blocks: ${created.photo_count}\n\n` +
       `Open the .doc in Word to review, then rename the folder to (Submitted) when issued.`;
+    const after = $("afterCreate");
+    after.hidden = false;
+    renderApprovalActions(after, created.folder_name, created.approve_path);
     await loadDefaults();
+    loadDrafts();
   } catch (err) {
     result.classList.add("error");
     result.textContent = String(err.message || err);
@@ -843,6 +955,7 @@ $("daySelect").addEventListener("change", (e) =>
 $("subject").addEventListener("input", updateFolderPreview);
 $("shortSubject").addEventListener("input", updateFolderPreview);
 $("submitBtn").addEventListener("click", submit);
+$("refreshDraftsBtn")?.addEventListener("click", loadDrafts);
 $("addOneBlockBtn").addEventListener("click", addAsOneBlock);
 $("addEachBtn").addEventListener("click", addEachSeparately);
 $("clearSelectBtn").addEventListener("click", clearSelection);
@@ -1168,3 +1281,4 @@ renderBlocks();
 await loadAuthChrome();
 await loadDefaults();
 await loadGroups();
+loadDrafts();

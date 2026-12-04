@@ -105,6 +105,7 @@ export function createDraftMemo(input) {
     file_name: file,
     file_path: filePath,
     status: "Draft",
+    approve_path: `/approve/${encodeURIComponent(folder)}`,
     photo_count: photo_blocks.length,
   };
 }
