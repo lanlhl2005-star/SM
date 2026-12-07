@@ -29,6 +29,8 @@ import {
   letterheadHeaderTemplate,
   pngDataUri,
   renderPdf,
+  STAMP_IMG_WIDTH_MM,
+  STAMP_OUTER_DIAMETER_MM,
   STAMP_PNG,
 } from "../src/signoff-pdf.js";
 import {
@@ -199,6 +201,11 @@ test("buildSignedPdfHtml overlays stamp + signature above KS Ho / Senior Technic
     const title = html.indexOf(">Senior Technical Manager</p>");
     assert.ok(stamp > 0 && sig > 0 && name > sig && title > name, "order: overlay then name/title");
     assert.ok(html.indexOf("Yours faithfully,") < stamp);
+    assert.equal(STAMP_OUTER_DIAMETER_MM, 17);
+    assert.match(
+      html,
+      new RegExp(`class="sm-stamp"[^>]*width:${STAMP_IMG_WIDTH_MM}mm;height:auto`)
+    );
     assert.match(html, /Date signed: 04\/12\/2026/);
     assert.match(letterheadHeaderTemplate(letterheadSrc), /<img src="data:image\/png;base64,/);
     assert.ok(letterheadSrc.startsWith("data:image/png;base64,"));

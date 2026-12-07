@@ -33,7 +33,7 @@ The link must be reachable from the phone: open Draft UI through `npm run tunnel
 
 ## PDF rendering
 
-`puppeteer-core` drives the already-installed **Microsoft Edge** (or Google Chrome) headless — no Chromium download. The draft's Word-HTML is printed to A4; the letterhead is repeated via the browser page header, and the stamp (`assets/lap-kei-company-stamp.png`, multiply-blended, 85% opacity, circle-clipped) and signature are overlaid in the blank sign-off area. Override the browser with `PDF_BROWSER_PATH` in `.env`.
+`puppeteer-core` drives the already-installed **Microsoft Edge** (or Google Chrome) headless — no Chromium download. The draft's Word-HTML is printed to A4; the letterhead is repeated via the browser page header, and the stamp (`assets/lap-kei-company-stamp.png`, multiply-blended, 85% opacity, circle-clipped) and signature are overlaid in the blank sign-off area. The stamp’s outermost circle is sized in CSS `mm` so it measures **17 mm** diameter on a physical A4 printout (`STAMP_OUTER_DIAMETER_MM` in `src/signoff-pdf.js`; image width accounts for PNG padding around the ink circle). Override the browser with `PDF_BROWSER_PATH` in `.env`.
 
 Limits: the preview and PDF read the Draft's Word-HTML. If Word re-saves the `.doc` as a binary Word file, the approve page says so; use Save As → Web Page (Filtered) under the same name, or regenerate the draft.
 
