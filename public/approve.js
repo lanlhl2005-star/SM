@@ -34,29 +34,76 @@ async function call(path, options) {
   return data;
 }
 
-function passwordField(d) {
-  if (!d.approveAuth?.required) return "";
-  return `<label class="field">Approve password (needed to approve or request changes)
-      <input id="approvePw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" />
-    </label>`;
+function authMode(d) {
+  return d.approveAuth?.mode || (d.approveAuth?.required ? "password" : "none");
 }
 
-function readApprovePassword(msg) {
+function authField(d) {
+  const mode = authMode(d);
+  if (mode === "otp") {
+    const hint = d.approveAuth?.otpEmailHint
+      ? `Sent to ${esc(d.approveAuth.otpEmailHint)}`
+      : "Sent to the configured approver email";
+    return `<div class="otp-block" id="otpBlock">
+      <p class="memo-ref">${hint}. Request a code, then enter it before Approve or Request changes.</p>
+      <div class="otp-row">
+        <button type="button" class="btn small" id="sendOtpBtn">Send code</button>
+        <span class="memo-ref" id="otpSendState"></span>
+      </div>
+      <label class="field">Approval code
+        <input id="approveOtp" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="8" />
+      </label>
+    </div>`;
+  }
+  if (mode === "password") {
+    return `<label class="field">Approve password (needed to approve or request changes)
+      <input id="approvePw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" />
+    </label>`;
+  }
+  return "";
+}
+
+function readApproveAuth(msg) {
+  const otpEl = document.getElementById("approveOtp");
+  if (otpEl) {
+    const value = otpEl.value.trim();
+    if (!value) {
+      msg.textContent = "Enter the approval code first (tap Send code if you have not received one).";
+      msg.className = "msg error";
+      otpEl.focus();
+      return { ok: false, approveOtp: "", approvePassword: "" };
+    }
+    return { ok: true, approveOtp: value, approvePassword: "" };
+  }
   const el = document.getElementById("approvePw");
-  if (!el) return { ok: true, value: "" };
+  if (!el) return { ok: true, approveOtp: "", approvePassword: "" };
   const value = el.value.trim();
   if (!value) {
     msg.textContent = "Enter the approve password first.";
     msg.className = "msg error";
     el.focus();
-    return { ok: false, value: "" };
+    return { ok: false, approveOtp: "", approvePassword: "" };
   }
-  return { ok: true, value };
+  return { ok: true, approveOtp: "", approvePassword: value };
+}
+
+function authBody(auth) {
+  const body = {};
+  if (auth.approveOtp) body.approveOtp = auth.approveOtp;
+  if (auth.approvePassword) body.approvePassword = auth.approvePassword;
+  return body;
 }
 
 function onActionError(err, msg) {
   msg.textContent = String(err.message || err);
   msg.className = "msg error";
+  if (/^APPROVE_OTP/.test(err.code || "")) {
+    const el = document.getElementById("approveOtp");
+    if (el) {
+      el.value = "";
+      el.focus();
+    }
+  }
   if (/^APPROVE_PASSWORD/.test(err.code || "")) {
     const el = document.getElementById("approvePw");
     if (el) {
@@ -64,6 +111,43 @@ function onActionError(err, msg) {
       el.focus();
     }
   }
+}
+
+function bindOtpSend() {
+  const btn = document.getElementById("sendOtpBtn");
+  if (!btn) return;
+  const state = document.getElementById("otpSendState");
+  const msg = document.getElementById("msg");
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    if (state) state.textContent = "Sending…";
+    try {
+      const result = await call(`${apiBase}/approve-otp/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (state) {
+        state.textContent = result.otpEmailHint
+          ? `Code sent to ${result.otpEmailHint}`
+          : "Code sent";
+      }
+      if (msg) {
+        msg.textContent = "Check your email for the approval code.";
+        msg.className = "msg";
+      }
+      const otpEl = document.getElementById("approveOtp");
+      if (otpEl) otpEl.focus();
+    } catch (err) {
+      if (state) state.textContent = "";
+      if (msg) {
+        msg.textContent = String(err.message || err);
+        msg.className = "msg error";
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
 }
 
 function metaRow(label, value) {
@@ -116,8 +200,11 @@ function statusCard(d) {
       : s.state === "changes_edited"
         ? `<p class="msg">The memo was edited after changes were requested.</p>`
         : "";
+  const mode = authMode(d);
   const readOnly = previewOnly
-    ? `<p class="msg">Read-only preview. Only the project in charge approves, using the approval link and password.</p>`
+    ? `<p class="msg">Read-only preview. Only the project in charge approves, using the approval link${
+        mode === "otp" ? " and email code" : mode === "password" ? " and password" : ""
+      }.</p>`
     : "";
   return `<section class="card">
     <span class="badge ${esc(s.state)}">${esc(s.label)}</span>${guide}${readOnly}
@@ -144,7 +231,7 @@ function signCard(d) {
     <label class="field">Note (optional; used with Request changes)
       <textarea id="noteInput" rows="2"></textarea>
     </label>
-    ${passwordField(d)}
+    ${authField(d)}
     <div class="actions">
       <button type="button" class="btn primary" id="approveBtn" disabled>Approve and sign</button>
       <button type="button" class="btn" id="changesBtn">Request changes</button>
@@ -160,7 +247,7 @@ function withdrawCard(d) {
     <label class="field">Note for the author (optional)
       <textarea id="noteInput" rows="2"></textarea>
     </label>
-    ${passwordField(d)}
+    ${authField(d)}
     <div class="actions"><button type="button" class="btn" id="changesBtn">Request changes</button></div>
     <p class="msg" id="msg" role="status"></p>
   </section>`;
@@ -169,9 +256,10 @@ function withdrawCard(d) {
 function bindWithdraw() {
   const btn = document.getElementById("changesBtn");
   const msg = document.getElementById("msg");
+  bindOtpSend();
   btn.addEventListener("click", async () => {
-    const pw = readApprovePassword(msg);
-    if (!pw.ok) return;
+    const auth = readApproveAuth(msg);
+    if (!auth.ok) return;
     if (!confirm("Withdraw the signed PDF and request changes?")) return;
     btn.disabled = true;
     msg.textContent = "Sending…";
@@ -181,7 +269,7 @@ function bindWithdraw() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           note: document.getElementById("noteInput").value,
-          approvePassword: pw.value,
+          ...authBody(auth),
         }),
       });
       await load();
@@ -199,6 +287,7 @@ function bindSign(d) {
   const approveBtn = document.getElementById("approveBtn");
   const changesBtn = document.getElementById("changesBtn");
   const msg = document.getElementById("msg");
+  bindOtpSend();
 
   const pad = createSignaturePad(canvas, {
     onChange(hasInk) {
@@ -234,22 +323,22 @@ function bindSign(d) {
   approveBtn.addEventListener("click", () => {
     const signature = pad.toPngDataUrl();
     if (!signature) return setMsg("Please sign first.", "error");
-    const pw = readApprovePassword(msg);
-    if (!pw.ok) return;
+    const auth = readApproveAuth(msg);
+    if (!auth.ok) return;
     setMsg("Generating signed PDF…");
     send("approve", {
-      approvePassword: pw.value,
+      ...authBody(auth),
       signature,
       date: document.getElementById("dateInput").value.trim(),
       note: document.getElementById("noteInput").value,
     });
   });
   changesBtn.addEventListener("click", () => {
-    const pw = readApprovePassword(msg);
-    if (!pw.ok) return;
+    const auth = readApproveAuth(msg);
+    if (!auth.ok) return;
     setMsg("Sending…");
     send("request-changes", {
-      approvePassword: pw.value,
+      ...authBody(auth),
       note: document.getElementById("noteInput").value,
     });
   });

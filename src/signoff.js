@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config.js";
+import { createApproveOtp } from "./approve-otp.js";
 import {
   createApproveGate,
   resolveApproveUiPassword,
@@ -216,7 +217,8 @@ function sendError(res, err) {
 
 /**
  * Mount after the Draft UI auth gate. Viewing a memo needs only its link token;
- * Approve / Request changes need the approve password (see createApproveGate).
+ * Approve / Request changes need email OTP (preferred) or the approve password
+ * (see createApproveGate).
  */
 export function mountSignoffRoutes(app, { staticDir, approveGate }) {
   const gate =
@@ -224,7 +226,9 @@ export function mountSignoffRoutes(app, { staticDir, approveGate }) {
     createApproveGate({
       approvePassword: resolveApproveUiPassword(),
       draftPassword: resolveDraftUiPassword(),
+      otp: createApproveOtp(),
     });
+  const otp = gate.otp;
   const wrap = (fn) => async (req, res) => {
     try {
       await fn(req, res);
@@ -259,9 +263,39 @@ export function mountSignoffRoutes(app, { staticDir, approveGate }) {
     wrap((req, res) =>
       res.json({
         ...draftPreview(req.params.folder),
-        approveAuth: { required: gate.required },
+        approveAuth: {
+          required: gate.required,
+          mode: gate.mode || (gate.required ? "password" : "none"),
+          otpEmailHint: gate.otpEmailHint || "",
+        },
       })
     )
+  );
+
+  app.post(
+    "/api/drafts/:folder/approve-otp/send",
+    wrap(async (req, res) => {
+      // Ensure the draft exists (same token rules as the approve page).
+      resolveDraftFolder(req.params.folder);
+      if (!otp || !otp.configured) {
+        return res.status(503).json({
+          error:
+            "Email OTP is not configured (set SMTP_* and APPROVE_OTP_EMAIL in .env)",
+          code: "APPROVE_OTP_NOT_CONFIGURED",
+        });
+      }
+      try {
+        const result = await otp.sendCode(req, {
+          folder: String(req.params.folder || ""),
+        });
+        res.json(result);
+      } catch (err) {
+        return res.status(err.status || 500).json({
+          error: String(err.message || err),
+          code: err.code || "APPROVE_OTP_SEND_FAILED",
+        });
+      }
+    })
   );
 
   app.get(

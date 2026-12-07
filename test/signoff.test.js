@@ -275,7 +275,7 @@ test("requestChanges records status + note without a PDF", async () => {
 });
 
 async function withServer(password, fn) {
-  const { app } = createApp({ password });
+  const { app } = createApp({ password, approveOtp: false });
   const server = http.createServer(app);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -377,7 +377,8 @@ test(
 );
 
 async function withServer2(opts, fn) {
-  const { app } = createApp(opts);
+  // Password-path tests disable OTP so ambient SMTP env cannot flip the gate.
+  const { app } = createApp({ approveOtp: false, ...opts });
   const server = http.createServer(app);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -386,6 +387,31 @@ async function withServer2(opts, fn) {
   } finally {
     await new Promise((r) => server.close(r));
   }
+}
+
+function mockOtp(overrides = {}) {
+  /** @type {string[]} */
+  const sent = [];
+  return {
+    sent,
+    opts: {
+      email: "approver@example.test",
+      smtp: {
+        host: "smtp.example.test",
+        port: 25,
+        user: "smtp@example.test",
+        pass: "smtp-secret",
+      },
+      ttlMs: 5 * 60 * 1000,
+      sendLimit: 3,
+      verifyLimit: 8,
+      windowMs: 10 * 60 * 1000,
+      sendMail: async (msg) => {
+        sent.push(msg);
+      },
+      ...overrides,
+    },
+  };
 }
 
 async function loginCookie(base, password, next = "/") {
@@ -592,5 +618,189 @@ test("wrong approve password attempts are throttled", async () => {
       assert.equal(locked.status, 429);
       assert.equal((await locked.json()).code, "APPROVE_PASSWORD_LOCKED");
     });
+  });
+});
+
+test("email OTP gates Approve and Request changes; password fallback ignored when OTP configured", async () => {
+  await withTempMemoRoot(async () => {
+    const made = makeDraft();
+    const tok = folderToken(made.folder_name);
+    const real = deps.renderPdf;
+    deps.renderPdf = async (_h, out) => {
+      fs.writeFileSync(out, "%PDF-1.4 stub");
+      return { pdfPath: out };
+    };
+    const mock = mockOtp();
+    try {
+      await withServer2(
+        {
+          password: "author-pw",
+          approvePassword: "signer-pw",
+          approveOtp: mock.opts,
+        },
+        async (base) => {
+          const J = { "Content-Type": "application/json" };
+          const api = await (await fetch(`${base}/api/drafts/${tok}`)).json();
+          assert.equal(api.approveAuth.required, true);
+          assert.equal(api.approveAuth.mode, "otp");
+          assert.match(api.approveAuth.otpEmailHint, /a\*+@example\.test/);
+
+          const post = (action, extra = {}) =>
+            fetch(`${base}/api/drafts/${tok}/${action}`, {
+              method: "POST",
+              headers: J,
+              body: JSON.stringify({
+                signature: sigUrl(),
+                date: "07/12/2026",
+                ...extra,
+              }),
+            });
+
+          const noCode = await post("request-changes");
+          assert.equal(noCode.status, 401);
+          assert.equal((await noCode.json()).code, "APPROVE_OTP_REQUIRED");
+
+          // Password alone must not work when OTP is the primary path.
+          const pwOnly = await post("request-changes", { approvePassword: "signer-pw" });
+          assert.equal(pwOnly.status, 401);
+          assert.equal((await pwOnly.json()).code, "APPROVE_OTP_REQUIRED");
+
+          const send = await fetch(`${base}/api/drafts/${tok}/approve-otp/send`, {
+            method: "POST",
+            headers: J,
+            body: "{}",
+          });
+          assert.equal(send.status, 200);
+          assert.equal(mock.sent.length, 1);
+          const code = mock.sent[0].text.match(/\b(\d{6})\b/)[1];
+
+          const changes = await post("request-changes", { approveOtp: code, note: "fix" });
+          assert.equal(changes.status, 200);
+          assert.equal(approvalStatus(made.file_path).state, "changes_requested");
+
+          // Code is single-use.
+          const reuse = await post("approve", { approveOtp: code });
+          assert.equal(reuse.status, 401);
+
+          const send2 = await fetch(`${base}/api/drafts/${tok}/approve-otp/send`, {
+            method: "POST",
+            headers: J,
+            body: "{}",
+          });
+          assert.equal(send2.status, 200);
+          const code2 = mock.sent[1].text.match(/\b(\d{6})\b/)[1];
+          const viaHeader = await fetch(`${base}/api/drafts/${tok}/approve`, {
+            method: "POST",
+            headers: { ...J, "X-Approve-Otp": code2 },
+            body: JSON.stringify({ signature: sigUrl(), date: "07/12/2026" }),
+          });
+          assert.equal(viaHeader.status, 201);
+          assert.equal(approvalStatus(made.file_path).state, "approved");
+        }
+      );
+    } finally {
+      deps.renderPdf = real;
+    }
+  });
+});
+
+test("OTP send fails clearly when SMTP/email not configured", async () => {
+  await withTempMemoRoot(async () => {
+    const made = makeDraft();
+    const tok = folderToken(made.folder_name);
+    await withServer2({ password: "", approvePassword: "", approveOtp: false }, async (base) => {
+      const res = await fetch(`${base}/api/drafts/${tok}/approve-otp/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      assert.equal(res.status, 503);
+      assert.equal((await res.json()).code, "APPROVE_OTP_NOT_CONFIGURED");
+    });
+  });
+});
+
+test("OTP expires and wrong codes are throttled", async () => {
+  await withTempMemoRoot(async () => {
+    const made = makeDraft();
+    const tok = folderToken(made.folder_name);
+    let now = 1_000_000;
+    const mock = mockOtp({
+      ttlMs: 60_000,
+      verifyLimit: 3,
+      sendLimit: 2,
+      windowMs: 10 * 60 * 1000,
+      now: () => now,
+    });
+    await withServer2(
+      { password: "", approvePassword: "", approveOtp: mock.opts },
+      async (base) => {
+        const J = { "Content-Type": "application/json" };
+        const send = () =>
+          fetch(`${base}/api/drafts/${tok}/approve-otp/send`, {
+            method: "POST",
+            headers: J,
+            body: "{}",
+          });
+        const rc = (otp) =>
+          fetch(`${base}/api/drafts/${tok}/request-changes`, {
+            method: "POST",
+            headers: J,
+            body: JSON.stringify({ approveOtp: otp }),
+          });
+
+        assert.equal((await send()).status, 200);
+        const code = mock.sent[0].text.match(/\b(\d{6})\b/)[1];
+
+        now += 61_000;
+        const expired = await rc(code);
+        assert.equal(expired.status, 401);
+        assert.equal((await expired.json()).code, "APPROVE_OTP_EXPIRED");
+
+        assert.equal((await send()).status, 200);
+        const code2 = mock.sent[1].text.match(/\b(\d{6})\b/)[1];
+        // Expiry already counted as one verify failure; two more wrong tries hit the limit.
+        for (let i = 0; i < 2; i++) {
+          const bad = await rc("999999");
+          assert.equal(bad.status, 401);
+          assert.equal((await bad.json()).code, "APPROVE_OTP_INVALID");
+        }
+        const locked = await rc(code2);
+        assert.equal(locked.status, 429);
+        assert.equal((await locked.json()).code, "APPROVE_OTP_LOCKED");
+
+        // Send throttle: already used 2 sends; third is locked.
+        const sendLocked = await send();
+        assert.equal(sendLocked.status, 429);
+        assert.equal((await sendLocked.json()).code, "APPROVE_OTP_SEND_LOCKED");
+      }
+    );
+  });
+});
+
+test("token link still opens without login when OTP is configured", async () => {
+  await withTempMemoRoot(async () => {
+    const made = makeDraft();
+    const tok = folderToken(made.folder_name);
+    const mock = mockOtp();
+    await withServer2(
+      { password: "pw", approvePassword: "", approveOtp: mock.opts },
+      async (base) => {
+        assert.equal((await fetch(`${base}/approve/${tok}`, { redirect: "manual" })).status, 200);
+        const api = await (await fetch(`${base}/api/drafts/${tok}`)).json();
+        assert.equal(api.approveAuth.mode, "otp");
+        assert.equal(
+          (
+            await fetch(`${base}/api/drafts/${tok}/approve-otp/send`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+            })
+          ).status,
+          200
+        );
+        assert.equal((await fetch(`${base}/api/drafts`, { redirect: "manual" })).status, 401);
+      }
+    );
   });
 });
