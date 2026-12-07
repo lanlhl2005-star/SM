@@ -169,3 +169,80 @@ export function listDrafts() {
   out.sort((a, b) => b.folder.localeCompare(a.folder, undefined, { numeric: true }));
   return out;
 }
+
+/**
+ * `(Draft)` → `(Submitted)` folder name. Create/generate never writes Submitted;
+ * this rename is for after the human has already sent the memo out.
+ */
+export function toSubmittedFolderName(folderName) {
+  const name = String(folderName || "").trim();
+  if (!name) {
+    throw new SignoffError("Not a Draft folder", 400, "BAD_FOLDER");
+  }
+  if (/\(Submitted\)$/i.test(name) && !/\(Draft\)$/i.test(name)) {
+    throw new SignoffError("Already Submitted", 409, "ALREADY_SUBMITTED");
+  }
+  if (!/\(Draft\)$/i.test(name)) {
+    throw new SignoffError("Not a Draft folder", 400, "BAD_FOLDER");
+  }
+  return name.replace(/\(Draft\)$/i, "(Submitted)");
+}
+
+/**
+ * Rename an existing `(Draft)` memo folder to `(Submitted)` after send-out.
+ * Does not email, WhatsApp, or create files — folder rename only.
+ * Approve/preview tokens are base64url of the folder name, so old links stop
+ * resolving after this rename.
+ *
+ * @param {string} folderRef folder name or Draft folderToken
+ * @returns {{
+ *   folder_name: string,
+ *   folder_path: string,
+ *   previous_folder_name: string,
+ *   previous_token: string,
+ *   status: "Submitted",
+ *   token_note: string,
+ * }}
+ */
+export function markDraftSubmitted(folderRef) {
+  const raw = String(folderRef ?? "").trim();
+  // Bare Submitted folder name (not a Draft token) → clear refuse.
+  if (/\(Submitted\)$/i.test(raw) && !/\(Draft\)$/i.test(raw) && !TOKEN_RE.test(raw)) {
+    throw new SignoffError("Already Submitted", 409, "ALREADY_SUBMITTED");
+  }
+
+  const r = resolveDraftFolder(folderRef);
+  const newName = toSubmittedFolderName(r.folder);
+  const newDir = path.join(config.siteMemoRoot, newName);
+
+  if (fs.existsSync(newDir)) {
+    throw new SignoffError(
+      `Submitted folder already exists: ${newName}`,
+      409,
+      "TARGET_EXISTS"
+    );
+  }
+
+  fs.renameSync(r.dir, newDir);
+
+  const newDocPath = path.join(newDir, r.docFile);
+  const record = readApproval(newDocPath);
+  if (record) {
+    const next = { ...record };
+    if (record.pdfPath || record.pdfFile) {
+      next.pdfPath = signedPdfPathFor(newDocPath);
+      next.pdfFile = path.basename(next.pdfPath);
+    }
+    writeApproval(newDocPath, next);
+  }
+
+  return {
+    folder_name: newName,
+    folder_path: newDir,
+    previous_folder_name: r.folder,
+    previous_token: folderToken(r.folder),
+    status: "Submitted",
+    token_note:
+      "Approve/preview links used the Draft folder token; they no longer resolve after rename to (Submitted).",
+  };
+}

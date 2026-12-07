@@ -11,7 +11,7 @@ import {
 } from "./config.js";
 import { createDraftMemo } from "./create-draft.js";
 import { loadDraftForEdit, updateDraftMemo } from "./draft-edit.js";
-import { SignoffError } from "./signoff-store.js";
+import { SignoffError, markDraftSubmitted } from "./signoff-store.js";
 import { createApproveOtp } from "./approve-otp.js";
 import {
   createApproveGate,
@@ -253,6 +253,21 @@ export function createApp(opts = {}) {
   app.put("/api/drafts/:folder", (req, res) => {
     try {
       const result = updateDraftMemo(req.params.folder, req.body || {});
+      res.json(result);
+    } catch (err) {
+      const status = err instanceof SignoffError ? err.status : 400;
+      res.status(status).json({
+        error: String(err.message || err),
+        code: err.code || null,
+      });
+    }
+  });
+
+  // After the human has already sent the memo out: rename (Draft) → (Submitted).
+  // Draft UI auth only (not the public approve token). No WhatsApp / email send.
+  app.post("/api/drafts/:folder/mark-submitted", (req, res) => {
+    try {
+      const result = markDraftSubmitted(req.params.folder);
       res.json(result);
     } catch (err) {
       const status = err instanceof SignoffError ? err.status : 400;

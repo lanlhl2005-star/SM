@@ -11,7 +11,7 @@ Last step before send-out: the fixed signer **KS Ho — Senior Technical Manager
    - `Site_Memo_LK-P01043-SM-NNN_signed.pdf` — letterhead on every page, stamp + drawn signature above `KS Ho / Senior Technical Manager`, plus "Date signed".
    - `Site_Memo_LK-P01043-SM-NNN.approval.json` — `status`, `approvedBy`, `approvedByTitle`, `approvedAt`, `signedDate`, `pdfPath`, `docSha256`, `note`.
    (When SMTP is configured, it also emails the creator the editable `.doc` + the signed PDF. If SMTP/creator email is missing, approval still succeeds but the UI shows a warning.)
-5. Draft UI shows **Approved – awaiting send**. A human sends the PDF and renames `(Draft)` → `(Submitted)`. Nothing is auto-renamed or auto-sent.
+5. Draft UI shows **Approved – awaiting send**. A human sends the PDF/memo out themselves (no auto WhatsApp). **After** that send-out, use Draft UI **Mark as Submitted** (or rename the folder by hand) so `(Draft)` → `(Submitted)`. Create/generate still writes `(Draft)` only. The approve token is base64url of the folder name — after rename, old `/approve/<token>` / `/preview/<token>` links no longer resolve.
 
 ### Request changes
 

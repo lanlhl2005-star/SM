@@ -1106,6 +1106,52 @@ async function loadDrafts() {
       const actions = document.createElement("div");
       renderApprovalActions(actions, d.folder, d.approvePath, d.previewPath);
       item.append(actions);
+      const submitRow = document.createElement("div");
+      submitRow.className = "select-actions mark-submitted-row";
+      const markBtn = document.createElement("button");
+      markBtn.type = "button";
+      markBtn.className = "btn btn-secondary";
+      markBtn.textContent = "Mark as Submitted";
+      markBtn.title =
+        "Only after you have already sent the memo out. Renames (Draft) → (Submitted). Does not send WhatsApp.";
+      markBtn.addEventListener("click", async () => {
+        const ok = window.confirm(
+          `Mark as Submitted only after you have already sent this site memo out.\n\n` +
+            `This renames:\n${d.folder}\n→ … (Submitted)\n\n` +
+            `It does not send WhatsApp or email. Old approve/preview links will stop working.\n\nContinue?`
+        );
+        if (!ok) return;
+        markBtn.disabled = true;
+        try {
+          const result = await api(
+            `/api/drafts/${encodeURIComponent(d.token || d.folder)}/mark-submitted`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+            }
+          );
+          alert(
+            `Renamed to:\n${result.folder_name}\n\n` +
+              `${result.token_note || "Old Draft approve/preview links no longer work."}`
+          );
+          if (state.editing?.folder === d.folder) {
+            state.editing = null;
+            setEditChrome();
+            updateFolderPreview();
+          }
+          await loadDrafts();
+        } catch (err) {
+          alert(String(err.message || err));
+          markBtn.disabled = false;
+        }
+      });
+      const markHint = document.createElement("p");
+      markHint.className = "hint";
+      markHint.textContent =
+        "Mark as Submitted after send-out only — renames the folder; does not send WhatsApp.";
+      submitRow.append(markBtn, markHint);
+      item.append(submitRow);
       root.append(item);
     }
   } catch (err) {
@@ -1206,7 +1252,7 @@ async function submit() {
         `File:   ${created.file_path}\n` +
         `Memo #: ${created.memo_number}  (status Draft — never Submitted)\n` +
         `Photo blocks: ${created.photo_count}\n\n` +
-`Open the .doc in Word to review, then rename the folder to (Submitted) when issued.` +
+`Open the .doc in Word to review. After you have already sent the memo out, use Mark as Submitted in section 4 (folder rename only — no WhatsApp send).` +
         warn;
       const after = $("afterCreate");
       after.hidden = false;
