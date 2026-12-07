@@ -144,4 +144,5 @@ label.field input, label.field textarea {
 .msg { margin: 0.6rem 0 0; }
 .msg.error { color: var(--err); }
 .msg.ok { color: var(--ok); }
+.msg.warn { color: #ffda7b; }
 .note { background: #fbeed6; border-radius: 6px; padding: 0.5rem 0.65rem; margin-top: 0.5rem; white-space: pre-wrap; }

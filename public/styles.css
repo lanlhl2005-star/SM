@@ -756,6 +756,7 @@ h2 {
 }
 
 .result.error { background: #3a1515; color: #ffd7d7; }
+.result.warn { background: #2c2613; color: #fff0c2; }
 
 /* —— Memo field → Word section guide —— */
 .memo-guide {

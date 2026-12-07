@@ -15,6 +15,7 @@ import {
   resolvePhotoPath,
   sanitizeShortSubject,
 } from "./paths.js";
+import { normalizeEmail } from "./creator-email.js";
 
 export const DRAFT_INPUT_SUFFIX = ".draft-input.json";
 
@@ -91,6 +92,7 @@ export function createDraftMemo(input) {
   if (!subject) throw new Error("subject is required");
 
   const photo_blocks = normalizePhotoBlocks(input.photo_blocks);
+  const creatorEmail = normalizeEmail(input.creatorEmail ?? input.creator_email);
 
   const seq = nextMemoSequence();
   const nn = formatFolderNn(seq);
@@ -144,6 +146,7 @@ export function createDraftMemo(input) {
     short_subject: shortSubject,
     body_intro,
     body_items,
+    creatorEmail,
     photo_blocks: photo_blocks.map((b) => ({
       images: b.images,
       caption: b.caption,
