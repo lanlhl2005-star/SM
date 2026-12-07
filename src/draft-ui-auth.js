@@ -85,15 +85,15 @@ export function isPublicApproveViewPath(method, pathOnly) {
 }
 
 /**
- * Approve / Request changes POSTs. They skip the Draft UI cookie but are
- * guarded by the approve password check (see createApproveGate).
+ * Approve / Request changes POSTs and OTP send. They skip the Draft UI cookie
+ * but are guarded by createApproveGate (OTP preferred, else password).
  * @param {string} method
  * @param {string} pathOnly
  */
 export function isApproveActionPath(method, pathOnly) {
   return (
     String(method).toUpperCase() === "POST" &&
-    /^\/api\/drafts\/[^/]+\/(approve|request-changes)\/?$/.test(
+    /^\/api\/drafts\/[^/]+\/(approve|request-changes|approve-otp\/send)\/?$/.test(
       String(pathOnly || "")
     )
   );
@@ -108,13 +108,21 @@ const FAIL_LIMIT = 8;
 const FAIL_WINDOW_MS = 10 * 60 * 1000;
 
 /**
- * Guard for Approve / Request changes. The password comes with the request
- * (`approvePassword` in the JSON body, or `X-Approve-Password`); a Draft UI
- * session cookie alone never satisfies it.
- * @param {{ approvePassword?: string, draftPassword?: string, now?: () => number }} [opts]
+ * Guard for Approve / Request changes.
+ * Prefer email OTP when `opts.otp` is configured (SMTP + APPROVE_OTP_EMAIL);
+ * otherwise the approve password (`approvePassword` / `X-Approve-Password`).
+ * A Draft UI session cookie alone never satisfies either path.
+ *
+ * @param {{
+ *   approvePassword?: string,
+ *   draftPassword?: string,
+ *   now?: () => number,
+ *   otp?: { configured: boolean, authInfo: () => object, consumeCode: Function } | null,
+ * }} [opts]
  */
 export function createApproveGate(opts = {}) {
-  const { secret, source } = resolveApproveActionPassword(opts);
+  const otp = opts.otp && opts.otp.configured ? opts.otp : null;
+  const { secret, source: passwordSource } = resolveApproveActionPassword(opts);
   const now = opts.now || Date.now;
   /** @type {Map<string, { count: number, resetAt: number }>} */
   const fails = new Map();
@@ -122,6 +130,37 @@ export function createApproveGate(opts = {}) {
   /** @param {import("express").Request} req */
   function clientKey(req) {
     return String(req.ip || req.socket?.remoteAddress || "unknown");
+  }
+
+  if (otp) {
+    const info = otp.authInfo();
+    /** @type {import("express").RequestHandler} */
+    function otpMiddleware(req, res, next) {
+      res.setHeader("Cache-Control", "no-store");
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const given = String(
+        body.approveOtp ?? body.otp ?? req.headers["x-approve-otp"] ?? ""
+      ).trim();
+      try {
+        otp.consumeCode(req, given, {
+          folder: String(req.params?.folder || ""),
+        });
+        next();
+      } catch (err) {
+        return res.status(err.status || 401).json({
+          error: String(err.message || err),
+          code: err.code || "APPROVE_OTP_INVALID",
+        });
+      }
+    }
+    return {
+      required: true,
+      mode: "otp",
+      source: "otp",
+      otpEmailHint: info.otpEmailHint || "",
+      otp,
+      middleware: otpMiddleware,
+    };
   }
 
   /** @type {import("express").RequestHandler} */
@@ -150,9 +189,9 @@ export function createApproveGate(opts = {}) {
       });
     }
     if (!crypto.timingSafeEqual(sha256(given), sha256(secret))) {
-      const next = cur || { count: 0, resetAt: t + FAIL_WINDOW_MS };
-      next.count += 1;
-      fails.set(key, next);
+      const nextRec = cur || { count: 0, resetAt: t + FAIL_WINDOW_MS };
+      nextRec.count += 1;
+      fails.set(key, nextRec);
       return res.status(401).json({
         error: "Incorrect approve password",
         code: "APPROVE_PASSWORD_INVALID",
@@ -162,7 +201,14 @@ export function createApproveGate(opts = {}) {
     next();
   }
 
-  return { required: Boolean(secret), source, middleware };
+  return {
+    required: Boolean(secret),
+    mode: secret ? "password" : "none",
+    source: passwordSource,
+    otpEmailHint: "",
+    otp: null,
+    middleware,
+  };
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   uncPathRewrites,
 } from "./config.js";
 import { createDraftMemo } from "./create-draft.js";
+import { createApproveOtp } from "./approve-otp.js";
 import {
   createApproveGate,
   createDraftUiAuth,
@@ -44,7 +45,12 @@ const publicDir = path.join(__dirname, "..", "public");
 
 /**
  * Build the Draft UI Express app (no listen). Exported for auth regression tests.
- * @param {{ password?: string, approvePassword?: string, publicDir?: string }} [opts]
+ * @param {{
+ *   password?: string,
+ *   approvePassword?: string,
+ *   publicDir?: string,
+ *   approveOtp?: Parameters<typeof createApproveOtp>[0] | false,
+ * }} [opts]
  */
 export function createApp(opts = {}) {
   const password = String(
@@ -56,9 +62,19 @@ export function createApp(opts = {}) {
       : resolveApproveUiPassword()
   ).trim();
   const draftUiAuth = createDraftUiAuth({ password });
+  // opts.approveOtp === false disables OTP (tests that only exercise password).
+  const otp =
+    opts.approveOtp === false
+      ? null
+      : createApproveOtp(
+          opts.approveOtp && typeof opts.approveOtp === "object"
+            ? opts.approveOtp
+            : {}
+        );
   const approveGate = createApproveGate({
     approvePassword,
     draftPassword: password,
+    otp,
   });
   const staticDir = opts.publicDir || publicDir;
 
@@ -228,17 +244,28 @@ export function createApp(opts = {}) {
 
 function printApproveBanner(approveGate) {
   console.log(
-    "  approve page: opens with the link token (no login); Approve / Request changes need a password"
+    "  approve page: opens with the link token (no login); Approve / Request changes need OTP or password"
   );
-  if (approveGate.source === "approve") {
-    console.log("  approve action: APPROVE_UI_PASSWORD required (Draft UI password cannot approve)");
+  if (approveGate.mode === "otp") {
+    console.log(
+      `  approve action: email OTP → ${approveGate.otpEmailHint || "(configured)"} (SMTP + APPROVE_OTP_EMAIL)`
+    );
+    if (approveGate.source === "otp") {
+      console.log(
+        "  approve action: OTP preferred over APPROVE_UI_PASSWORD / DRAFT_UI_PASSWORD when SMTP is configured"
+      );
+    }
+  } else if (approveGate.source === "approve") {
+    console.log(
+      "  approve action: APPROVE_UI_PASSWORD required (Draft UI password cannot approve; set SMTP + APPROVE_OTP_EMAIL for email OTP)"
+    );
   } else if (approveGate.source === "draft") {
     console.log(
-      "  approve action: APPROVE_UI_PASSWORD unset — DRAFT_UI_PASSWORD required (set APPROVE_UI_PASSWORD to separate the signer)"
+      "  approve action: APPROVE_UI_PASSWORD unset — DRAFT_UI_PASSWORD required (set SMTP + APPROVE_OTP_EMAIL for OTP, or APPROVE_UI_PASSWORD to separate the signer)"
     );
   } else {
     console.warn(
-      "  approve action: OPEN (no APPROVE_UI_PASSWORD / DRAFT_UI_PASSWORD) — set one before sharing a link"
+      "  approve action: OPEN (no OTP / APPROVE_UI_PASSWORD / DRAFT_UI_PASSWORD) — configure SMTP + APPROVE_OTP_EMAIL before sharing a link"
     );
   }
 }
