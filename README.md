@@ -144,18 +144,16 @@ npm test
 1. Choose a **group folder** under `…\Group_photo_backup\` (live WhatsApp group subject, or `individual`), then a **day** (`YYYY-MM-DD`).
 2. Click photos to build ordered **photo blocks** (1 image + 1 editable caption each).
 3. Fill **date**, **subject**, body intro/bullets; leave **Copy to** empty unless needed.
-4. **Create Draft .doc** → writes only `(Draft)` folders with **two** unlocked `.doc` files:
+4. **Create Draft .doc** → writes only:
 
 ```text
-…\Site Memo\SM-{nn} {short subject} (Draft)\
-  Site_Memo_LK-P01043-SM-{NNN}_draft_system.doc   ← Draft UI / approve source
-  Site_Memo_LK-P01043-SM-{NNN}_print.doc          ← print / wet-sign for KS Ho
+…\Site Memo\SM-{nn} {short subject} (Draft)\Site_Memo_LK-P01043-SM-{NNN}.doc
 ```
 
-The program **never** creates `(Submitted)` folders. After Word review / send-out, a human renames `(Draft)` → `(Submitted)`.
+The program **never** creates `(Submitted)` folders. After Word review, a human renames `(Draft)` → `(Submitted)`.
 
-5. **Edit in Draft UI** (section 4, or deep link `/?edit=<token>`) → loads that `(Draft)` into the same form (subject, From, body, photo blocks). **Save Draft .doc** regenerates **both** unlocked `.doc` files in the **same folder** with the **same SM-xxx** (no bump, no `(Submitted)` rename). Approve/preview links for that folder keep working and show the new system `.doc` on refresh. After **Request changes**, prefer Edit in Draft UI (Word hand-edit of `_draft_system.doc` still works; prefer `_print.doc` for wet-sign prints).
-6. **Send for approval** / **Copy link** (shown after Create/Save Draft, and per Draft in section 4) → the link-safe approve URL (`/approve/<token>`, only `A-Za-z0-9_-`, so WhatsApp never breaks it) for KS Ho's phone-friendly preview + handwritten-signature page; **Open preview (read-only)** is for the author and never shows Approve. The approve page opens from the link; tapping **Approve and sign** / **Request changes** asks for an email OTP (`SMTP_*` + `APPROVE_OTP_EMAIL`, preferred) or falls back to `APPROVE_UI_PASSWORD` / `DRAFT_UI_PASSWORD`. If KS Ho taps **Request changes**, the memo returns to **Changes requested – edit and re-send**: edit in Draft UI (or Word), then send the same link again. Approve writes `Site_Memo_…-SM-{NNN}_signed.pdf` (company stamp + signature), an editable `…_signed_backup.doc` fallback, and an `.approval.json` status file beside the system `.doc`; the folder stays `(Draft)` and Draft UI shows **Approved – awaiting send**. Needs Microsoft Edge or Chrome on the PC for PDF rendering (`PDF_BROWSER_PATH` to override). Details: [docs/site-memo-phone-signoff.md](docs/site-memo-phone-signoff.md).
+5. **Edit in Draft UI** (section 4, or deep link `/?edit=<token>`) → loads that `(Draft)` into the same form (subject, From, body, photo blocks). **Save Draft .doc** regenerates the unlocked `.doc` in the **same folder** with the **same SM-xxx** (no bump, no `(Submitted)` rename). Approve/preview links for that folder keep working and show the new content on refresh. After **Request changes**, prefer Edit in Draft UI (Word hand-edit still works).
+6. **Send for approval** / **Copy link** (shown after Create/Save Draft, and per Draft in section 4) → the link-safe approve URL (`/approve/<token>`, only `A-Za-z0-9_-`, so WhatsApp never breaks it) for KS Ho's phone-friendly preview + handwritten-signature page; **Open preview (read-only)** is for the author and never shows Approve. The approve page opens from the link; tapping **Approve and sign** / **Request changes** asks for an email OTP (`SMTP_*` + `APPROVE_OTP_EMAIL`, preferred) or falls back to `APPROVE_UI_PASSWORD` / `DRAFT_UI_PASSWORD`. If KS Ho taps **Request changes**, the memo returns to **Changes requested – edit and re-send**: edit in Draft UI (or Word), then send the same link again. Approve writes `Site_Memo_…-SM-{NNN}_signed.pdf` (company stamp + signature) and an `.approval.json` status file beside the `.doc`; the folder stays `(Draft)` and Draft UI shows **Approved – awaiting send**. Needs Microsoft Edge or Chrome on the PC for PDF rendering (`PDF_BROWSER_PATH` to override). Details: [docs/site-memo-phone-signoff.md](docs/site-memo-phone-signoff.md).
 
 ## Generator rules
 

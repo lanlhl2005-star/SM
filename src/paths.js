@@ -335,48 +335,10 @@ export function draftFolderName(nn, shortSubject) {
   return `SM-${nn} ${shortSubject} (Draft)`;
 }
 
-/** Base stem without role suffix: Site_Memo_LK-P01043-SM-001 */
-export function memoBaseName(seq3) {
+export function memoFileName(seq3) {
+  // Samples: Site_Memo_LK-P01043-SM-001.doc
   const code = config.projectCode.startsWith("LK-")
     ? config.projectCode
     : `${config.partyCode}-${config.projectCode}`;
-  return `Site_Memo_${code}-SM-${seq3}`;
-}
-
-/** System-readable Word-HTML used by Draft UI / approve / request-changes. */
-export function memoSystemFileName(seq3) {
-  return `${memoBaseName(seq3)}_draft_system.doc`;
-}
-
-/** Human-printable wet-sign copy (same printable Site Memo style, unlocked). */
-export function memoPrintFileName(seq3) {
-  return `${memoBaseName(seq3)}_print.doc`;
-}
-
-/**
- * @deprecated Prefer memoSystemFileName. Kept as the Draft UI / approve .doc name.
- */
-export function memoFileName(seq3) {
-  return memoSystemFileName(seq3);
-}
-
-/** Strip role suffixes so signed PDF / print / backup share one base stem. */
-export function memoBaseFromDocFile(fileName) {
-  return String(fileName || "")
-    .replace(/\.doc$/i, "")
-    .replace(/_draft_system$/i, "")
-    .replace(/_print$/i, "")
-    .replace(/_signed_backup$/i, "");
-}
-
-export function printDocPathFor(docPath) {
-  const dir = path.dirname(docPath);
-  const base = memoBaseFromDocFile(path.basename(docPath));
-  return path.join(dir, `${base}_print.doc`);
-}
-
-export function signedBackupDocPathFor(docPath) {
-  const dir = path.dirname(docPath);
-  const base = memoBaseFromDocFile(path.basename(docPath));
-  return path.join(dir, `${base}_signed_backup.doc`);
+  return `Site_Memo_${code}-SM-${seq3}.doc`;
 }

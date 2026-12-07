@@ -13,24 +13,16 @@ import {
   parseSignedDate,
   signatureHasInk,
 } from "./signature.js";
-import {
-  STAMP_PNG,
-  buildSignedPdf,
-  pngDataUri,
-  renderPdf,
-  writeSignedBackupDoc,
-} from "./signoff-pdf.js";
+import { STAMP_PNG, buildSignedPdf, pngDataUri, renderPdf } from "./signoff-pdf.js";
 import {
   SignoffError,
   approvalStatus,
-  archiveSignedArtifacts,
   folderToken,
   listDrafts,
   normalizeFolderRef,
   readApproval,
   resolveDraftFolder,
   sha256File,
-  signedBackupDocPathFor,
   signedPdfPathFor,
   writeApproval,
 } from "./signoff-store.js";
@@ -132,9 +124,8 @@ function withLock(folderRef, fn) {
 }
 
 /**
- * Approve as the fixed signer: write `{base}_signed.pdf` and an editable
- * `{base}_signed_backup.doc` (stamp + signature) beside the draft system .doc,
- * plus an `.approval.json` sidecar. The folder stays (Draft).
+ * Approve as the fixed signer: write `<doc>_signed.pdf` beside the draft .doc
+ * and an `.approval.json` sidecar. The folder stays (Draft).
  */
 export function approveDraft(folder, input = {}) {
   return withLock(folder, async () => {
@@ -153,20 +144,16 @@ export function approveDraft(folder, input = {}) {
     const who = signer();
 
     const docHtml = readDocHtml(r.docPath);
-    const signOpts = {
+    const { html, letterheadSrc } = buildSignedPdf(docHtml, {
       signatureDataUri: pngDataUri(signaturePng),
       stampDataUri: pngDataUri(fs.readFileSync(STAMP_PNG)),
       signedDate,
       signerName: who.name,
       signerTitle: who.title,
-    };
-    const { html, letterheadSrc } = buildSignedPdf(docHtml, signOpts);
+    });
 
     const pdfPath = signedPdfPathFor(r.docPath);
     await deps.renderPdf(html, pdfPath, { letterheadSrc });
-
-    const backupPath = signedBackupDocPathFor(r.docPath);
-    writeSignedBackupDoc(backupPath, docHtml, signOpts);
 
     const record = {
       version: 1,
@@ -180,25 +167,27 @@ export function approveDraft(folder, input = {}) {
       docSha256: sha256File(r.docPath),
       pdfFile: path.basename(pdfPath),
       pdfPath,
-      backupDocFile: path.basename(backupPath),
-      backupDocPath: backupPath,
     };
     writeApproval(r.docPath, record);
-    return { ...draftSummary(folder), pdfPath, backupDocPath: backupPath };
+    return { ...draftSummary(folder), pdfPath };
   });
 }
 
 /**
  * Signer sends the memo back to its author. The memo becomes editable again
- * (`changes_requested`): any signed PDF / Word backup is archived (no longer
- * the approved deliverable) and the approval record is replaced, so the author
- * edits the .doc and re-sends the same link. The signer's note is guidance only.
+ * (`changes_requested`): any signed PDF is archived (no longer the approved
+ * deliverable) and the approval record is replaced, so the author edits the
+ * .doc and re-sends the same link. The signer's note is guidance only.
  */
 export function requestChanges(folder, input = {}) {
   const r = resolveDraftFolder(folder);
-  const { supersededPdf, supersededBackupDoc } = archiveSignedArtifacts(
-    r.docPath
-  );
+  const current = approvalStatus(r.docPath);
+  let supersededPdf = null;
+  if (current.hasSignedPdf && fs.existsSync(current.pdfPath)) {
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "").replace("T", "-");
+    supersededPdf = current.pdfPath.replace(/_signed\.pdf$/i, `_signed_superseded_${stamp}.pdf`);
+    fs.renameSync(current.pdfPath, supersededPdf);
+  }
   writeApproval(r.docPath, {
     version: 1,
     status: "changes_requested",
@@ -208,9 +197,6 @@ export function requestChanges(folder, input = {}) {
     docFile: r.docFile,
     docSha256AtRequest: sha256File(r.docPath),
     ...(supersededPdf ? { supersededPdf: path.basename(supersededPdf) } : {}),
-    ...(supersededBackupDoc
-      ? { supersededBackupDoc: path.basename(supersededBackupDoc) }
-      : {}),
   });
   return draftSummary(folder);
 }

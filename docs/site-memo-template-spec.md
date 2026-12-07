@@ -90,21 +90,11 @@ These appear as **literal text** in `site-memo-template.doc` (not `{{placeholder
 
 ### File name
 
-Draft UI Create/Save writes a dual pair (unlocked Word-HTML `.doc`):
-
 ```text
-Site_Memo_LK-P01043-SM-{NNN}_draft_system.doc   # Draft UI / approve / request-changes
-Site_Memo_LK-P01043-SM-{NNN}_print.doc          # human print / wet-sign
+Site_Memo_LK-P01043-SM-{NNN}.doc
 ```
 
-After phone approve:
-
-```text
-Site_Memo_LK-P01043-SM-{NNN}_signed.pdf
-Site_Memo_LK-P01043-SM-{NNN}_signed_backup.doc  # editable Word backup with stamp/signature
-```
-
-Legacy single-file folders may still use `Site_Memo_LK-P01043-SM-{NNN}.doc`. Example next memo after samples: `Site_Memo_LK-P01043-SM-006_draft_system.doc` + `_print.doc`.
+Example next memo after samples: `Site_Memo_LK-P01043-SM-006.doc`
 
 ### Our Ref. (inside document)
 
