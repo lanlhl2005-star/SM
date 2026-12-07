@@ -16,30 +16,44 @@ import {
   sanitizeShortSubject,
 } from "./paths.js";
 
-function todayDdMmYyyy() {
-  const d = new Date();
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = d.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
+export const DRAFT_INPUT_SUFFIX = ".draft-input.json";
+
+export function draftInputPathFor(docPath) {
+  return String(docPath).replace(/\.doc$/i, DRAFT_INPUT_SUFFIX);
 }
 
-/**
- * Create Draft-only Site Memo folder + unlocked .doc.
- * Never writes (Submitted).
- */
-export function createDraftMemo(input) {
-  const subject = String(input.subject || "").trim();
-  if (!subject) throw new Error("subject is required");
+export function writeDraftInput(docPath, record) {
+  const out = draftInputPathFor(docPath);
+  const tmp = `${out}.tmp`;
+  fs.writeFileSync(
+    tmp,
+    `${JSON.stringify({ version: 1, ...record }, null, 2)}\n`,
+    "utf8"
+  );
+  fs.renameSync(tmp, out);
+  return out;
+}
 
-  const photoBlocksIn = Array.isArray(input.photo_blocks) ? input.photo_blocks : [];
-  const photo_blocks = photoBlocksIn.map((b, i) => {
+export function readDraftInput(docPath) {
+  try {
+    return JSON.parse(fs.readFileSync(draftInputPathFor(docPath), "utf8"));
+  } catch (err) {
+    if (err?.code === "ENOENT") return null;
+    return null;
+  }
+}
+
+/** Normalize UI/API photo_blocks into absolute paths for writeSiteMemoDoc. */
+export function normalizePhotoBlocks(photoBlocksIn) {
+  const list = Array.isArray(photoBlocksIn) ? photoBlocksIn : [];
+  return list.map((b, i) => {
     if (!b) throw new Error(`photo_blocks[${i}] is required`);
-    // Prefer images[] (multi-photo + one caption); keep image for single-photo back-compat.
     const rels = [];
     if (Array.isArray(b.images) && b.images.length) {
       for (const img of b.images) {
-        if (img) rels.push(String(img));
+        if (!img) continue;
+        if (typeof img === "string") rels.push(img);
+        else if (img.relativePath) rels.push(String(img.relativePath));
       }
     } else if (b.image) {
       rels.push(String(b.image));
@@ -58,6 +72,25 @@ export function createDraftMemo(input) {
       caption: String(b.caption ?? "").trim() || `Photo ${i + 1}`,
     };
   });
+}
+
+function todayDdMmYyyy() {
+  const d = new Date();
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+/**
+ * Create Draft-only Site Memo folder + unlocked .doc.
+ * Never writes (Submitted).
+ */
+export function createDraftMemo(input) {
+  const subject = String(input.subject || "").trim();
+  if (!subject) throw new Error("subject is required");
+
+  const photo_blocks = normalizePhotoBlocks(input.photo_blocks);
 
   const seq = nextMemoSequence();
   const nn = formatFolderNn(seq);
@@ -86,15 +119,35 @@ export function createDraftMemo(input) {
           (x) => x != null && String(x).trim() !== ""
         );
 
+  const date = input.date || todayDdMmYyyy();
+  const from_name = resolveFromName(input.from_name);
+  const copy_to = input.copy_to ?? "";
+  const body_intro = input.body_intro || "";
+
   writeSiteMemoDoc(filePath, {
-    date: input.date || todayDdMmYyyy(),
+    date,
     memo_number: seq3,
-    from_name: resolveFromName(input.from_name),
-    copy_to: input.copy_to ?? "",
+    from_name,
+    copy_to,
     subject,
-    body_intro: input.body_intro || "",
+    body_intro,
     body_items,
     photo_blocks,
+  });
+
+  writeDraftInput(filePath, {
+    date,
+    memo_number: seq3,
+    from_name,
+    copy_to,
+    subject,
+    short_subject: shortSubject,
+    body_intro,
+    body_items,
+    photo_blocks: photo_blocks.map((b) => ({
+      images: b.images,
+      caption: b.caption,
+    })),
   });
 
   return {

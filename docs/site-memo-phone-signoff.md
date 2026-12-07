@@ -4,8 +4,8 @@ Last step before send-out: the fixed signer **KS Ho — Senior Technical Manager
 
 ## Flow
 
-1. Author creates/edits the Draft `.doc` as before (Word-editable).
-2. Draft UI → **Send for approval** (share) or **Copy link** (after Create Draft, or in section 4 for any existing Draft). The link is `…/approve/<token>`, where `<token>` is the base64url of the folder name (only `A-Za-z0-9_-`: no spaces or parentheses, so WhatsApp cannot cut it at `SM-15`). The author's **Open preview (read-only)** (`/preview/<token>`) has no Approve button or signature pad. KS Ho uses the shared approve link.
+1. Author creates a Draft in Draft UI, or opens an existing one with **Edit in Draft UI** / `/?edit=<token>`, edits fields and photo blocks, then **Save Draft .doc** (same folder + SM number; Word hand-edit still works).
+2. Draft UI → **Send for approval** (share) or **Copy link** (after Create/Save Draft, or in section 4 for any existing Draft). The link is `…/approve/<token>`, where `<token>` is the base64url of the folder name (only `A-Za-z0-9_-`: no spaces or parentheses, so WhatsApp cannot cut it at `SM-15`). The author's **Open preview (read-only)** (`/preview/<token>`) has no Approve button or signature pad. KS Ho uses the shared approve link. After Save, refresh `/preview` or `/approve` to see the latest `.doc`.
 3. Approver opens the link (no login needed to view), checks Subject / From / meta / body / photos + captions, draws the signature (required), confirms the date (default today), taps **Send code** (email OTP to KS Ho), enters the code, then taps **Approve and sign** or **Request changes** (optional note). If email OTP is not configured, the page falls back to the approve password field instead.
 4. On approve the server writes next to the `.doc` (folder stays `(Draft)`):
    - `Site_Memo_LK-P01043-SM-NNN_signed.pdf` — letterhead on every page, stamp + drawn signature above `KS Ho / Senior Technical Manager`, plus "Date signed".
@@ -14,7 +14,7 @@ Last step before send-out: the fixed signer **KS Ho — Senior Technical Manager
 
 ### Request changes
 
-**Request changes** (optional note, guidance only) sets status `changes_requested` in the sidecar, replaces the approval record (no `approvedBy`/`approvedAt`) and renames any signed PDF to `…_signed_superseded_<timestamp>.pdf`. Draft UI shows **Changes requested – edit and re-send** with the note; the author edits the `.doc` in Word (status becomes `Edited since changes requested – re-send for approval` once the file changes) and sends the same link again; KS Ho then approves as usual. It also works after an approval (withdraws the signed PDF).
+**Request changes** (optional note, guidance only) sets status `changes_requested` in the sidecar, replaces the approval record (no `approvedBy`/`approvedAt`) and renames any signed PDF to `…_signed_superseded_<timestamp>.pdf`. Draft UI shows **Changes requested – edit and re-send** with the note; the author uses **Edit in Draft UI** (or edits the `.doc` in Word). Saving/regenerating in Draft UI keeps the same folder token and invalidates any prior signed PDF the same way; status becomes `Edited since changes requested – re-send for approval` once the file changes. Send the same link again; KS Ho then approves as usual. It also works after an approval (withdraws the signed PDF).
 
 ### Authentication and roles
 
@@ -47,6 +47,7 @@ Limits: the preview and PDF read the Draft's Word-HTML. If Word re-saves the `.d
 | `src/signoff-store.js` | Draft folder lookup (Draft only), sidecar read/write, status |
 | `src/signature.js` | signature PNG validation (must contain ink), date parsing |
 | `src/memo-parse.js` | read preview fields from the Draft `.doc` |
+| `src/draft-edit.js` | load Draft into UI fields; regenerate `.doc` in place |
 | `public/approve.*`, `public/signature-pad.mjs` | mobile approve page + canvas pad |
 
-Routes: `GET /approve/:folder`, `GET /preview/:folder` (read-only), `GET /api/drafts`, `GET /api/drafts/:folder`, `…/photo/:block/:image`, `…/doc-view`, `POST …/approve-otp/send`, `POST …/approve`, `POST …/request-changes`, `GET …/signed-pdf`.
+Routes: `GET /approve/:folder`, `GET /preview/:folder` (read-only), `GET /api/drafts`, `GET /api/drafts/:folder`, `GET /api/drafts/:folder/edit` (Draft UI login), `PUT /api/drafts/:folder` (regenerate), `…/photo/:block/:image`, `…/doc-view`, `POST …/approve-otp/send`, `POST …/approve`, `POST …/request-changes`, `GET …/signed-pdf`.

@@ -21,6 +21,11 @@ const state = {
   defaults: null,
   browseError: null,
   filters: { sender: "", date: "", text: "" },
+  /**
+   * When set, Create becomes Save/regenerate for this (Draft) folder.
+   * @type {{ folder: string, memo_number: string, approve_path?: string, preview_path?: string } | null}
+   */
+  editing: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -640,10 +645,158 @@ function renderBlocks() {
 }
 
 function updateFolderPreview() {
+  const preview = $("folderPreview");
+  if (!preview) return;
+  if (state.editing) {
+    preview.textContent =
+      `Editing: ${state.editing.folder} — Save regenerates the .doc in this folder ` +
+      `(memo SM-${state.editing.memo_number}; no new SM-xxx; approve/preview link unchanged).`;
+    return;
+  }
   const subject = $("subject").value.trim() || "{short subject}";
   const short = ($("shortSubject").value.trim() || subject).slice(0, 48);
   const nn = state.defaults?.next?.folder_nn || "nn";
-  $("folderPreview").textContent = `Will create: SM-${nn} ${short} (Draft)`;
+  preview.textContent = `Will create: SM-${nn} ${short} (Draft)`;
+}
+
+function setEditChrome() {
+  const btn = $("submitBtn");
+  const short = $("shortSubject");
+  const cancel = $("cancelEditBtn");
+  const banner = $("editBanner");
+  if (state.editing) {
+    if (btn) btn.textContent = "Save Draft .doc";
+    if (short) {
+      short.disabled = true;
+      short.title =
+        "Folder name stays fixed while editing so the approve link keeps working";
+    }
+    if (cancel) cancel.hidden = false;
+    if (banner) {
+      banner.hidden = false;
+      banner.textContent = `Editing ${state.editing.folder} (SM-${state.editing.memo_number})`;
+    }
+    if ($("memoNumber")) $("memoNumber").value = state.editing.memo_number;
+  } else {
+    if (btn) btn.textContent = "Create Draft .doc";
+    if (short) {
+      short.disabled = false;
+      short.title = "";
+    }
+    if (cancel) cancel.hidden = true;
+    if (banner) {
+      banner.hidden = true;
+      banner.textContent = "";
+    }
+    if ($("memoNumber") && state.defaults) {
+      $("memoNumber").value = state.defaults.next.memo_number;
+    }
+  }
+  updateFolderPreview();
+}
+
+function clearFormForNew() {
+  state.editing = null;
+  state.blocks = [];
+  state.selected.clear();
+  if ($("subject")) $("subject").value = "";
+  if ($("shortSubject")) $("shortSubject").value = "";
+  if ($("copyTo")) $("copyTo").value = "";
+  if ($("bodyIntro")) $("bodyIntro").value = "";
+  if ($("bodyBullets")) $("bodyBullets").value = "";
+  if ($("result")) {
+    $("result").hidden = true;
+    $("result").textContent = "";
+  }
+  if ($("afterCreate")) {
+    $("afterCreate").hidden = true;
+    $("afterCreate").innerHTML = "";
+  }
+  renderFromSelect();
+  if (state.defaults && $("date")) $("date").value = state.defaults.date;
+  setEditChrome();
+  renderPhotos();
+  renderBlocks();
+}
+
+/**
+ * Load a Draft folder into the form for edit + regenerate.
+ * @param {string} folderOrToken
+ */
+async function enterEditMode(folderOrToken) {
+  const data = await api(
+    `/api/drafts/${encodeURIComponent(folderOrToken)}/edit`
+  );
+  state.editing = {
+    folder: data.folder_name,
+    memo_number: data.memo_number,
+    approve_path: data.approve_path,
+    preview_path: data.preview_path,
+  };
+  if ($("date")) $("date").value = data.date || state.defaults?.date || "";
+  if ($("subject")) $("subject").value = data.subject || "";
+  if ($("shortSubject")) $("shortSubject").value = data.short_subject || "";
+  if ($("copyTo")) $("copyTo").value = data.copy_to ?? "";
+  if ($("bodyIntro")) $("bodyIntro").value = data.body_intro || "";
+  if ($("bodyBullets")) {
+    $("bodyBullets").value = (data.body_items || []).join("\n");
+  }
+  state.blocks = (data.photo_blocks || []).map((b) => ({
+    images: (b.images || []).map((img) =>
+      typeof img === "string"
+        ? { relativePath: img, name: img.split("/").pop() }
+        : {
+            relativePath: img.relativePath,
+            name: img.name || String(img.relativePath || "").split("/").pop(),
+          }
+    ),
+    caption: b.caption || "",
+  }));
+  state.selected.clear();
+  const sel = $("fromSelect");
+  if (sel && data.from_name) {
+    const want = String(data.from_name)
+      .replace(/^(mr|mrs|ms|miss|dr)\.?\s+/i, "")
+      .trim()
+      .toLowerCase();
+    let hit = "";
+    for (const opt of sel.options) {
+      const key = opt.value
+        .replace(/^(mr|mrs|ms|miss|dr)\.?\s+/i, "")
+        .trim()
+        .toLowerCase();
+      if (key === want || opt.value === data.from_name) {
+        hit = opt.value;
+        break;
+      }
+    }
+    if (hit) sel.value = hit;
+  }
+  setEditChrome();
+  renderPhotos();
+  renderBlocks();
+  ($("fields-heading") || $("subject"))?.scrollIntoView?.({
+    behavior: "smooth",
+    block: "start",
+  });
+  const result = $("result");
+  if (result) {
+    result.hidden = false;
+    result.classList.remove("error");
+    result.textContent =
+      `Loaded ${data.folder_name} for editing (${data.source}). ` +
+      `Change fields / photo blocks, then Save Draft .doc. ` +
+      `Approve & preview links stay the same.`;
+  }
+  if ($("afterCreate")) {
+    $("afterCreate").hidden = false;
+    renderApprovalActions(
+      $("afterCreate"),
+      data.folder_name,
+      data.approve_path,
+      data.preview_path
+    );
+  }
 }
 
 async function loadGroups() {
@@ -904,7 +1057,7 @@ async function loadDrafts() {
         cr.className = "hint error";
         cr.textContent =
           d.status.state === "changes_requested"
-            ? `Changes requested – edit and re-send. Open ${d.docFile} in Word, make the changes, then Send for approval again.`
+            ? `Changes requested – edit and re-send. Use Edit in Draft UI (or open ${d.docFile} in Word), then Send for approval again.`
             : "Edited since changes were requested – Send for approval again.";
         item.append(cr);
       }
@@ -925,6 +1078,27 @@ async function loadDrafts() {
         pdf.append("Signed PDF: ", a, ` — ${d.status.pdfPath}`);
         item.append(pdf);
       }
+      const editRow = document.createElement("div");
+      editRow.className = "select-actions";
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn btn-primary";
+      editBtn.textContent = "Edit in Draft UI";
+      editBtn.addEventListener("click", async () => {
+        editBtn.disabled = true;
+        try {
+          await enterEditMode(d.token || d.folder);
+          const url = new URL(window.location.href);
+          url.searchParams.set("edit", d.token || d.folder);
+          history.replaceState(null, "", url.pathname + url.search);
+        } catch (err) {
+          alert(String(err.message || err));
+        } finally {
+          editBtn.disabled = false;
+        }
+      });
+      editRow.append(editBtn);
+      item.append(editRow);
       const actions = document.createElement("div");
       renderApprovalActions(actions, d.folder, d.approvePath, d.previewPath);
       item.append(actions);
@@ -939,53 +1113,92 @@ async function loadDrafts() {
   }
 }
 
+function buildDraftPayload() {
+  const bullets = $("bodyBullets")
+    .value.split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return {
+    date: $("date").value.trim(),
+    from_name: $("fromSelect").value || undefined,
+    subject: $("subject").value.trim(),
+    short_subject: $("shortSubject").value.trim() || undefined,
+    copy_to: $("copyTo").value,
+    body_intro: $("bodyIntro").value,
+    body_items: bullets,
+    photo_blocks: state.blocks.map((b) => {
+      const images = b.images.map((img) => img.relativePath);
+      return {
+        // Keep image for back-compat with older createDraft paths.
+        image: images[0],
+        images,
+        caption: b.caption,
+      };
+    }),
+  };
+}
+
 async function submit() {
   const result = $("result");
   const btn = $("submitBtn");
   result.hidden = false;
   result.classList.remove("error");
-  result.textContent = "Creating Draft…";
+  const editing = state.editing;
+  result.textContent = editing ? "Saving Draft…" : "Creating Draft…";
   btn.disabled = true;
   try {
-    const bullets = $("bodyBullets")
-      .value.split(/\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const payload = {
-      date: $("date").value.trim(),
-      from_name: $("fromSelect").value || undefined,
-      subject: $("subject").value.trim(),
-      short_subject: $("shortSubject").value.trim() || undefined,
-      copy_to: $("copyTo").value,
-      body_intro: $("bodyIntro").value,
-      body_items: bullets,
-      photo_blocks: state.blocks.map((b) => {
-        const images = b.images.map((img) => img.relativePath);
-        return {
-          // Keep image for back-compat with older createDraft paths.
-          image: images[0],
-          images,
-          caption: b.caption,
-        };
-      }),
-    };
-    const created = await api("/api/drafts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    result.textContent =
-      `Draft created.\n` +
-      `Folder: ${created.folder_path}\n` +
-      `File:   ${created.file_path}\n` +
-      `Memo #: ${created.memo_number}  (status Draft — never Submitted)\n` +
-      `Photo blocks: ${created.photo_count}\n\n` +
-      `Open the .doc in Word to review, then rename the folder to (Submitted) when issued.`;
-    const after = $("afterCreate");
-    after.hidden = false;
-    renderApprovalActions(after, created.folder_name, created.approve_path, created.preview_path);
-    await loadDefaults();
-    loadDrafts();
+    const payload = buildDraftPayload();
+    if (editing) {
+      const updated = await api(
+        `/api/drafts/${encodeURIComponent(editing.folder)}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+      result.textContent =
+        `Draft updated (same folder / memo #).\n` +
+        `Folder: ${updated.folder_path}\n` +
+        `File:   ${updated.file_path}\n` +
+        `Memo #: ${updated.memo_number}  (status Draft — never Submitted)\n` +
+        `Photo blocks: ${updated.photo_count}\n` +
+        (updated.approval?.label ? `Approval: ${updated.approval.label}\n` : "") +
+        `\nRefresh /preview or /approve — they show this latest .doc. ` +
+        `Send for approval again when ready.`;
+      const after = $("afterCreate");
+      after.hidden = false;
+      renderApprovalActions(
+        after,
+        updated.folder_name,
+        updated.approve_path,
+        updated.preview_path
+      );
+      loadDrafts();
+    } else {
+      const created = await api("/api/drafts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      result.textContent =
+        `Draft created.\n` +
+        `Folder: ${created.folder_path}\n` +
+        `File:   ${created.file_path}\n` +
+        `Memo #: ${created.memo_number}  (status Draft — never Submitted)\n` +
+        `Photo blocks: ${created.photo_count}\n\n` +
+        `Open the .doc in Word to review, then rename the folder to (Submitted) when issued.`;
+      const after = $("afterCreate");
+      after.hidden = false;
+      renderApprovalActions(
+        after,
+        created.folder_name,
+        created.approve_path,
+        created.preview_path
+      );
+      await loadDefaults();
+      loadDrafts();
+    }
   } catch (err) {
     result.classList.add("error");
     result.textContent = String(err.message || err);
@@ -1001,6 +1214,12 @@ $("daySelect").addEventListener("change", (e) =>
 $("subject").addEventListener("input", updateFolderPreview);
 $("shortSubject").addEventListener("input", updateFolderPreview);
 $("submitBtn").addEventListener("click", submit);
+$("cancelEditBtn")?.addEventListener("click", () => {
+  clearFormForNew();
+  const url = new URL(window.location.href);
+  url.searchParams.delete("edit");
+  history.replaceState(null, "", `${url.pathname}${url.search}`);
+});
 $("refreshDraftsBtn")?.addEventListener("click", loadDrafts);
 $("addOneBlockBtn").addEventListener("click", addAsOneBlock);
 $("addEachBtn").addEventListener("click", addEachSeparately);
@@ -1328,3 +1547,17 @@ await loadAuthChrome();
 await loadDefaults();
 await loadGroups();
 loadDrafts();
+
+const editParam = new URLSearchParams(window.location.search).get("edit");
+if (editParam) {
+  try {
+    await enterEditMode(editParam);
+  } catch (err) {
+    const result = $("result");
+    if (result) {
+      result.hidden = false;
+      result.classList.add("error");
+      result.textContent = `Could not open draft for edit: ${err.message || err}`;
+    }
+  }
+}

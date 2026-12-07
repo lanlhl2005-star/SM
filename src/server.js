@@ -10,6 +10,8 @@ import {
   uncPathRewrites,
 } from "./config.js";
 import { createDraftMemo } from "./create-draft.js";
+import { loadDraftForEdit, updateDraftMemo } from "./draft-edit.js";
+import { SignoffError } from "./signoff-store.js";
 import { createApproveOtp } from "./approve-otp.js";
 import {
   createApproveGate,
@@ -208,6 +210,39 @@ export function createApp(opts = {}) {
       res.status(201).json(result);
     } catch (err) {
       res.status(400).json({ error: String(err.message || err) });
+    }
+  });
+
+  // Load an existing (Draft) into Draft UI form fields (requires Draft UI login).
+  app.get("/api/drafts/:folder/edit", async (req, res) => {
+    try {
+      const result = await loadDraftForEdit(req.params.folder);
+      res.json(result);
+    } catch (err) {
+      const status =
+        err instanceof SignoffError
+          ? err.status
+          : err?.code === "DOC_NOT_HTML" || err?.code === "DOC_NOT_EDITABLE"
+            ? 422
+            : 400;
+      res.status(status).json({
+        error: String(err.message || err),
+        code: err.code || null,
+      });
+    }
+  });
+
+  // Regenerate .doc in the same (Draft) folder — no SM-xxx bump, token stays valid.
+  app.put("/api/drafts/:folder", (req, res) => {
+    try {
+      const result = updateDraftMemo(req.params.folder, req.body || {});
+      res.json(result);
+    } catch (err) {
+      const status = err instanceof SignoffError ? err.status : 400;
+      res.status(status).json({
+        error: String(err.message || err),
+        code: err.code || null,
+      });
     }
   });
 

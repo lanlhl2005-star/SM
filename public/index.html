@@ -128,6 +128,7 @@
 
       <section class="panel" aria-labelledby="fields-heading">
         <h2 id="fields-heading">3. Memo fields</h2>
+        <p id="editBanner" class="hint" hidden role="status"></p>
         <p class="guide-static-note" data-guide-field="1">
           <span class="guide-num" data-guide="1" aria-hidden="true">1</span>
           Letterhead comes from the Word template header (not a form field).
@@ -170,6 +171,7 @@
         <p class="folder-preview" id="folderPreview"></p>
         <div class="actions">
           <button type="button" id="submitBtn" class="btn btn-primary">Create Draft .doc</button>
+          <button type="button" id="cancelEditBtn" class="btn btn-ghost" hidden>Cancel edit / new memo</button>
         </div>
         <pre id="result" class="result" hidden></pre>
         <div id="afterCreate" class="after-create" hidden></div>
@@ -177,7 +179,7 @@
 
       <section class="panel" aria-labelledby="drafts-heading">
         <h2 id="drafts-heading">4. Drafts &amp; approval</h2>
-        <p class="hint">Edit the Draft <code>.doc</code> in Word as usual. When ready, <b>Send for approval</b> (or <b>Copy link</b>) gives KS Ho a phone page that opens from the link; tapping <b>Approve</b> there asks for an email OTP (or the approve password if OTP is not configured); <b>Open preview</b> is read-only for you. If KS Ho requests changes, edit the <code>.doc</code> in Word and send again. Approval writes a signed PDF next to the <code>.doc</code> (folder stays <code>(Draft)</code>). Rename to <code>(Submitted)</code> yourself after sending.</p>
+        <p class="hint">Use <b>Edit in Draft UI</b> (or open <code>/?edit=&lt;token&gt;</code>) to reload a Draft into the form, change fields / photo blocks, and <b>Save Draft .doc</b> — same folder and SM number, no auto-<code>(Submitted)</code>. Word hand-edit still works. When ready, <b>Send for approval</b> / <b>Copy link</b> for KS Ho; <b>Open preview</b> is read-only for you. After <b>Request changes</b>, edit here (or in Word) and send again. Approval writes a signed PDF beside the <code>.doc</code> (folder stays <code>(Draft)</code>). Rename to <code>(Submitted)</code> yourself after sending.</p>
         <div class="select-actions">
           <button type="button" id="refreshDraftsBtn" class="btn btn-ghost">Refresh list</button>
         </div>

@@ -104,3 +104,35 @@ export function parseSiteMemoHtml(html) {
     photoBlocks,
   };
 }
+
+/**
+ * Split parsed body paragraphs into Draft UI body_intro + body_items.
+ * Bullets are emitted as "- …" (or "N) …"); everything before the first
+ * bullet is the intro (joined with newlines).
+ */
+export function splitBodyParagraphs(paragraphs) {
+  const paras = Array.isArray(paragraphs) ? paragraphs : [];
+  const introParts = [];
+  const items = [];
+  let inBullets = false;
+  for (const raw of paras) {
+    const text = String(raw ?? "").trim();
+    if (!text) continue;
+    const bullet = /^[-–—]\s+([\s\S]*)$/.exec(text);
+    const numbered = /^(\d+)\)\s+([\s\S]*)$/.exec(text);
+    if (bullet || numbered) {
+      inBullets = true;
+      items.push(bullet ? bullet[1].trim() : numbered[2].trim());
+      continue;
+    }
+    if (inBullets) {
+      items.push(text);
+    } else {
+      introParts.push(text);
+    }
+  }
+  return {
+    body_intro: introParts.join("\n"),
+    body_items: items,
+  };
+}
