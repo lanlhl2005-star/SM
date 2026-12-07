@@ -16,14 +16,16 @@ import {
   readDocHtml,
   splitBodyParagraphs,
 } from "./memo-parse.js";
-import { resolvePhotoPath } from "./paths.js";
+import { printDocPathFor, resolvePhotoPath } from "./paths.js";
 import {
   SignoffError,
   approvalStatus,
+  archiveSignedArtifacts,
   folderToken,
   readApproval,
   resolveDraftFolder,
   sha256File,
+  signedBackupDocPathFor,
   signedPdfPathFor,
   writeApproval,
 } from "./signoff-store.js";
@@ -33,7 +35,10 @@ import { saveLocalUpload } from "./uploads.js";
  * Memo number (three-digit) for an existing Draft — never bumps SM-xxx on edit.
  */
 export function memoNumberFromDraft(folder, docFile) {
-  const fromFile = /SM-(\d{1,4})(?:R\d+)?\.doc$/i.exec(docFile);
+  const fromFile =
+    /SM-(\d{1,4})(?:R\d+)?(?:_draft_system|_print|_signed_backup)?\.doc$/i.exec(
+      docFile
+    );
   if (fromFile) return formatDocSeq(Number(fromFile[1]));
   const fromFolder = /^SM-(\d+)\b/i.exec(folder);
   if (fromFolder) return formatDocSeq(Number(fromFolder[1]));
@@ -45,30 +50,21 @@ export function memoNumberFromDraft(folder, docFile) {
 }
 
 /**
- * After regenerate: archive any signed PDF and reset approval like Request
- * changes, so the same approve/preview token shows the new .doc on refresh.
- * Pass `hashBefore` (sha of the .doc before rewrite) so status becomes
- * `changes_edited` when there was a prior approval / changes request.
+ * After regenerate: archive any signed PDF / Word backup and reset approval
+ * like Request changes, so the same approve/preview token shows the new .doc
+ * on refresh. Pass `hashBefore` (sha of the .doc before rewrite) so status
+ * becomes `changes_edited` when there was a prior approval / changes request.
  */
 export function invalidateApprovalOnRegenerate(docPath, opts = {}) {
   const prev = opts.prev !== undefined ? opts.prev : readApproval(docPath);
   const pdfPath = signedPdfPathFor(docPath);
-  const hadPdf = fs.existsSync(pdfPath);
-  if (!prev && !hadPdf) return;
+  const backupPath = signedBackupDocPathFor(docPath);
+  const hadArtifacts =
+    fs.existsSync(pdfPath) || fs.existsSync(backupPath);
+  if (!prev && !hadArtifacts) return;
 
-  let supersededPdf = null;
-  if (hadPdf) {
-    const stamp = new Date()
-      .toISOString()
-      .replace(/[-:]/g, "")
-      .replace(/\..*$/, "")
-      .replace("T", "-");
-    supersededPdf = pdfPath.replace(
-      /_signed\.pdf$/i,
-      `_signed_superseded_${stamp}.pdf`
-    );
-    fs.renameSync(pdfPath, supersededPdf);
-  }
+  const { supersededPdf, supersededBackupDoc } =
+    archiveSignedArtifacts(docPath);
 
   const hashAtRequest =
     prev?.docSha256AtRequest ||
@@ -90,6 +86,11 @@ export function invalidateApprovalOnRegenerate(docPath, opts = {}) {
       ? { supersededPdf: path.basename(supersededPdf) }
       : prev?.supersededPdf
         ? { supersededPdf: prev.supersededPdf }
+        : {}),
+    ...(supersededBackupDoc
+      ? { supersededBackupDoc: path.basename(supersededBackupDoc) }
+      : prev?.supersededBackupDoc
+        ? { supersededBackupDoc: prev.supersededBackupDoc }
         : {}),
   });
 }
@@ -253,7 +254,7 @@ export function updateDraftMemo(folderRef, input) {
   })();
   const prev = readApproval(r.docPath);
 
-  writeSiteMemoDoc(r.docPath, {
+  const payload = {
     date,
     memo_number,
     from_name,
@@ -262,7 +263,11 @@ export function updateDraftMemo(folderRef, input) {
     body_intro,
     body_items,
     photo_blocks,
-  });
+  };
+
+  writeSiteMemoDoc(r.docPath, payload);
+  const printPath = printDocPathFor(r.docPath);
+  writeSiteMemoDoc(printPath, payload);
 
   writeDraftInput(r.docPath, {
     date,
@@ -288,6 +293,8 @@ export function updateDraftMemo(folderRef, input) {
     folder_path: r.dir,
     file_name: r.docFile,
     file_path: r.docPath,
+    print_file_name: path.basename(printPath),
+    print_file_path: printPath,
     status: "Draft",
     approval: approvalStatus(r.docPath),
     approve_path: `/approve/${folderToken(r.folder)}`,
