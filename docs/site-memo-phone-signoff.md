@@ -4,20 +4,19 @@ Last step before send-out: the fixed signer **KS Ho — Senior Technical Manager
 
 ## Flow
 
-1. Author creates a Draft in Draft UI, or opens an existing one with **Edit in Draft UI** / `/?edit=<token>`, edits fields and photo blocks, then **Save Draft .doc** (same folder + SM number; Word hand-edit still works). Create/Save always writes **two** unlocked `.doc` files (same printable Site Memo body):
-   - `Site_Memo_LK-P01043-SM-NNN_draft_system.doc` — system-readable Word-HTML used by Draft UI edit, preview, approve, and request-changes.
-   - `Site_Memo_LK-P01043-SM-NNN_print.doc` — human-editable wet-sign/print copy for staff to print for KS Ho to stamp if needed. Do not use this file as the Draft UI source of truth.
-2. Draft UI → **Send for approval** (share) or **Copy link** (after Create/Save Draft, or in section 4 for any existing Draft). The link is `…/approve/<token>`, where `<token>` is the base64url of the folder name (only `A-Za-z0-9_-`: no spaces or parentheses, so WhatsApp cannot cut it at `SM-15`). The author's **Open preview (read-only)** (`/preview/<token>`) has no Approve button or signature pad. KS Ho uses the shared approve link. After Save, refresh `/preview` or `/approve` to see the latest system `.doc`.
+1. Author creates a Draft in Draft UI, or opens an existing one with **Edit in Draft UI** / `/?edit=<token>`, edits fields and photo blocks, then **Save Draft .doc** (same folder + SM number; Word hand-edit still works). Create/Save writes **one** unlocked classic `.doc`:
+   - `Site_Memo_LK-P01043-SM-NNN.doc` — editable Word-HTML used by Draft UI edit, preview, approve, request-changes, and print / wet-sign.
+2. Draft UI → **Send for approval** (share) or **Copy link** (after Create/Save Draft, or in section 4 for any existing Draft). The link is `…/approve/<token>`, where `<token>` is the base64url of the folder name (only `A-Za-z0-9_-`: no spaces or parentheses, so WhatsApp cannot cut it at `SM-15`). The author's **Open preview (read-only)** (`/preview/<token>`) has no Approve button or signature pad. KS Ho uses the shared approve link. After Save, refresh `/preview` or `/approve` to see the latest `.doc`.
 3. Approver opens the link (no login needed to view), checks Subject / From / meta / body / photos + captions, draws the signature (required), confirms the date (default today), taps **Send code** (email OTP to KS Ho), enters the code, then taps **Approve and sign** or **Request changes** (optional note). If email OTP is not configured, the page falls back to the approve password field instead.
-4. On approve the server writes next to the system `.doc` (folder stays `(Draft)`):
+4. On approve the server writes next to the `.doc` (folder stays `(Draft)`):
    - `Site_Memo_LK-P01043-SM-NNN_signed.pdf` — letterhead on every page, stamp + drawn signature above `KS Ho / Senior Technical Manager`, plus "Date signed".
-   - `Site_Memo_LK-P01043-SM-NNN_signed_backup.doc` — unlocked Word-HTML backup of the approved content with stamp + signature embedded (fallback if post-sign manual edits are needed).
-   - `Site_Memo_LK-P01043-SM-NNN_draft_system.approval.json` — `status`, `approvedBy`, `approvedByTitle`, `approvedAt`, `signedDate`, `pdfPath`, `backupDocPath`, `docSha256`, `note`.
+   - `Site_Memo_LK-P01043-SM-NNN_signed_backup.doc` — unlocked Word-HTML backup with stamp + signature sized to match the signed PDF overlay (stamp outer circle 17 mm on A4; signature in the same max box).
+   - `Site_Memo_LK-P01043-SM-NNN.approval.json` — `status`, `approvedBy`, `approvedByTitle`, `approvedAt`, `signedDate`, `pdfPath`, `backupDocPath`, `docSha256`, `note`.
 5. Draft UI shows **Approved – awaiting send**. A human sends the PDF and renames `(Draft)` → `(Submitted)`. Nothing is auto-renamed or auto-sent.
 
 ### Request changes
 
-**Request changes** (optional note, guidance only) sets status `changes_requested` in the sidecar, replaces the approval record (no `approvedBy`/`approvedAt`) and archives any signed PDF / Word backup to `…_signed_superseded_<timestamp>.pdf` and `…_signed_backup_superseded_<timestamp>.doc`. Draft UI shows **Changes requested – edit and re-send** with the note; the author uses **Edit in Draft UI** (or edits the system `.doc` in Word). Saving/regenerating in Draft UI keeps the same folder token, rewrites both `_draft_system.doc` and `_print.doc`, and invalidates any prior signed artifacts the same way; status becomes `Edited since changes requested – re-send for approval` once the system file changes. Send the same link again; KS Ho then approves as usual. It also works after an approval (withdraws the signed PDF and backup).
+**Request changes** (optional note, guidance only) sets status `changes_requested` in the sidecar, replaces the approval record (no `approvedBy`/`approvedAt`) and archives any signed PDF / Word backup to `…_signed_superseded_<timestamp>.pdf` and `…_signed_backup_superseded_<timestamp>.doc`. Draft UI shows **Changes requested – edit and re-send** with the note; the author uses **Edit in Draft UI** (or edits the `.doc` in Word). Saving/regenerating in Draft UI keeps the same folder token, rewrites the classic `.doc`, and invalidates any prior signed artifacts the same way; status becomes `Edited since changes requested – re-send for approval` once the file changes. Send the same link again; KS Ho then approves as usual. It also works after an approval (withdraws the signed PDF and backup).
 
 ### Authentication and roles
 
@@ -38,19 +37,18 @@ The link must be reachable from the phone: open Draft UI through `npm run tunnel
 
 `puppeteer-core` drives the already-installed **Microsoft Edge** (or Google Chrome) headless — no Chromium download. The draft's Word-HTML is printed to A4; the letterhead is repeated via the browser page header, and the stamp (`assets/lap-kei-company-stamp.png`, multiply-blended, 85% opacity, circle-clipped) and signature are overlaid in the blank sign-off area. The stamp’s outermost circle is sized in CSS `mm` so it measures **17 mm** diameter on a physical A4 printout (`STAMP_OUTER_DIAMETER_MM` in `src/signoff-pdf.js`; image width accounts for PNG padding around the ink circle). Override the browser with `PDF_BROWSER_PATH` in `.env`.
 
-Limits: the preview and PDF read the Draft's **system** Word-HTML (`*_draft_system.doc`). If Word re-saves that `.doc` as a binary Word file, the approve page says so; use Save As → Web Page (Filtered) under the same name, or regenerate the draft. Prefer printing/wet-signing from `*_print.doc` (or the approved PDF) so the system file stays machine-readable.
+Limits: the preview and PDF read the Draft's Word-HTML (`.doc`). If Word re-saves that `.doc` as a binary Word file, the approve page says so; use Save As → Web Page (Filtered) under the same name, or regenerate the draft. The signed backup Word file sizes stamp/signature with explicit `pt` (+ HTML width/height) so Word matches the PDF overlay (`STAMP_OUTER_DIAMETER_MM` / `SIG_MAX_*_PT` in `src/signoff-pdf.js`).
 
-### Dual Word filenames
+### Word filenames
 
 | Role | Filename pattern |
 | --- | --- |
-| System (Draft UI / approve) | `Site_Memo_LK-P01043-SM-NNN_draft_system.doc` |
-| Human print / wet-sign | `Site_Memo_LK-P01043-SM-NNN_print.doc` |
+| Draft (Draft UI / approve / print) | `Site_Memo_LK-P01043-SM-NNN.doc` |
 | Signed deliverable | `Site_Memo_LK-P01043-SM-NNN_signed.pdf` |
 | Editable signed backup | `Site_Memo_LK-P01043-SM-NNN_signed_backup.doc` |
-| Approval sidecar | `Site_Memo_LK-P01043-SM-NNN_draft_system.approval.json` |
+| Approval sidecar | `Site_Memo_LK-P01043-SM-NNN.approval.json` |
 
-Legacy folders that still have a single `Site_Memo_…-SM-NNN.doc` (no `_draft_system` suffix) keep working; Create/Save Draft now writes the dual pair.
+Legacy dual filenames (`*_draft_system.doc` / `*_print.doc`) may still resolve if present; Create/Save Draft writes only the classic single `.doc`.
 
 ## Code map
 

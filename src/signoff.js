@@ -133,8 +133,8 @@ function withLock(folderRef, fn) {
 
 /**
  * Approve as the fixed signer: write `{base}_signed.pdf` and an editable
- * `{base}_signed_backup.doc` (stamp + signature) beside the draft system .doc,
- * plus an `.approval.json` sidecar. The folder stays (Draft).
+ * `{base}_signed_backup.doc` (stamp + signature sized like the PDF) beside
+ * the draft `.doc`, plus an `.approval.json` sidecar. The folder stays (Draft).
  */
 export function approveDraft(folder, input = {}) {
   return withLock(folder, async () => {

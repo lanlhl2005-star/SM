@@ -1160,15 +1160,12 @@ async function submit() {
       result.textContent =
         `Draft updated (same folder / memo #).\n` +
         `Folder: ${updated.folder_path}\n` +
-        `System: ${updated.file_path}\n` +
-        (updated.print_file_path
-          ? `Print:  ${updated.print_file_path}\n`
-          : "") +
+        `File: ${updated.file_path}\n` +
         `Memo #: ${updated.memo_number}  (status Draft — never Submitted)\n` +
         `Photo blocks: ${updated.photo_count}\n` +
         (updated.approval?.label ? `Approval: ${updated.approval.label}\n` : "") +
-        `\nRefresh /preview or /approve — they show this latest system .doc. ` +
-        `Use the _print.doc for wet-sign printouts. Send for approval again when ready.`;
+        `\nRefresh /preview or /approve — they show this latest .doc. ` +
+        `Open the .doc in Word to print / wet-sign. Send for approval again when ready.`;
       const after = $("afterCreate");
       after.hidden = false;
       renderApprovalActions(
@@ -1187,13 +1184,10 @@ async function submit() {
       result.textContent =
         `Draft created.\n` +
         `Folder: ${created.folder_path}\n` +
-        `System: ${created.file_path}\n` +
-        (created.print_file_path
-          ? `Print:  ${created.print_file_path}\n`
-          : "") +
+        `File: ${created.file_path}\n` +
         `Memo #: ${created.memo_number}  (status Draft — never Submitted)\n` +
         `Photo blocks: ${created.photo_count}\n\n` +
-        `Open _print.doc in Word to print / wet-sign; keep _draft_system.doc for Draft UI. ` +
+        `Open the .doc in Word to print / wet-sign (same file Draft UI uses). ` +
         `Rename the folder to (Submitted) when issued.`;
       const after = $("afterCreate");
       after.hidden = false;
