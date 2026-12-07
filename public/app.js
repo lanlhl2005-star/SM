@@ -30,6 +30,8 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function formatApiError(data, fallback) {
   const base = data?.error || fallback || "Request failed";
   const bits = [];
@@ -702,6 +704,7 @@ function clearFormForNew() {
   if ($("subject")) $("subject").value = "";
   if ($("shortSubject")) $("shortSubject").value = "";
   if ($("copyTo")) $("copyTo").value = "";
+  if ($("creatorEmail")) $("creatorEmail").value = "";
   if ($("bodyIntro")) $("bodyIntro").value = "";
   if ($("bodyBullets")) $("bodyBullets").value = "";
   if ($("result")) {
@@ -737,6 +740,7 @@ async function enterEditMode(folderOrToken) {
   if ($("subject")) $("subject").value = data.subject || "";
   if ($("shortSubject")) $("shortSubject").value = data.short_subject || "";
   if ($("copyTo")) $("copyTo").value = data.copy_to ?? "";
+  if ($("creatorEmail")) $("creatorEmail").value = data.creator_email || "";
   if ($("bodyIntro")) $("bodyIntro").value = data.body_intro || "";
   if ($("bodyBullets")) {
     $("bodyBullets").value = (data.body_items || []).join("\n");
@@ -1118,6 +1122,8 @@ function buildDraftPayload() {
     .value.split(/\r?\n/)
     .map((s) => s.trim())
     .filter(Boolean);
+  const creatorEmailRaw = ($("creatorEmail")?.value || "").trim();
+  const creator_email = EMAIL_RE.test(creatorEmailRaw) ? creatorEmailRaw : undefined;
   return {
     date: $("date").value.trim(),
     from_name: $("fromSelect").value || undefined,
@@ -1126,6 +1132,7 @@ function buildDraftPayload() {
     copy_to: $("copyTo").value,
     body_intro: $("bodyIntro").value,
     body_items: bullets,
+    creator_email,
     photo_blocks: state.blocks.map((b) => {
       const images = b.images.map((img) => img.relativePath);
       return {
@@ -1147,6 +1154,16 @@ async function submit() {
   result.textContent = editing ? "Saving Draft…" : "Creating Draft…";
   btn.disabled = true;
   try {
+    if (!editing) {
+      const creatorEmailRaw = ($("creatorEmail")?.value || "").trim();
+      if (!EMAIL_RE.test(creatorEmailRaw)) {
+        result.classList.add("error");
+        result.textContent = "Enter a valid creator email before creating a draft (e.g. you@example.com).";
+        const el = $("creatorEmail");
+        el?.focus?.();
+        return;
+      }
+    }
     const payload = buildDraftPayload();
     if (editing) {
       const updated = await api(
@@ -1181,13 +1198,16 @@ async function submit() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      const warn = created?.emailWarning ? `\n\n⚠ ${created.emailWarning}` : "";
+      if (warn) result.classList.add("warn");
       result.textContent =
         `Draft created.\n` +
         `Folder: ${created.folder_path}\n` +
         `File:   ${created.file_path}\n` +
         `Memo #: ${created.memo_number}  (status Draft — never Submitted)\n` +
         `Photo blocks: ${created.photo_count}\n\n` +
-        `Open the .doc in Word to review, then rename the folder to (Submitted) when issued.`;
+`Open the .doc in Word to review, then rename the folder to (Submitted) when issued.` +
+        warn;
       const after = $("afterCreate");
       after.hidden = false;
       renderApprovalActions(

@@ -23,6 +23,7 @@ import { fromChoices } from "./from-options.js";
 import { mountSignoffRoutes } from "./signoff.js";
 import { formatDocSeq, formatFolderNn, nextMemoSequence } from "./memo-number.js";
 import { MAX_UPLOAD_BYTES, UPLOAD_GROUP, saveLocalUpload } from "./uploads.js";
+import { createCreatorEmailSender, normalizeEmail } from "./creator-email.js";
 import {
   defaultPhotoGroup,
   ensureRoots,
@@ -78,6 +79,10 @@ export function createApp(opts = {}) {
     draftPassword: password,
     otp,
   });
+
+  const creatorEmailSender = opts.creatorEmailDelivery === false
+    ? null
+    : createCreatorEmailSender(opts.creatorEmailDelivery || {});
   const staticDir = opts.publicDir || publicDir;
 
   const app = express();
@@ -92,7 +97,7 @@ export function createApp(opts = {}) {
   app.use(draftUiAuth.middleware);
   app.use(express.static(staticDir));
 
-  mountSignoffRoutes(app, { staticDir, approveGate });
+  mountSignoffRoutes(app, { staticDir, approveGate, creatorEmailSender });
 
   app.get("/api/health", (_req, res) => {
     const seq = nextMemoSequence();
@@ -204,9 +209,21 @@ export function createApp(opts = {}) {
     });
   });
 
-  app.post("/api/drafts", (req, res) => {
+  app.post("/api/drafts", async (req, res) => {
     try {
-      const result = createDraftMemo(req.body || {});
+      const input = req.body || {};
+      const creatorEmail = normalizeEmail(
+        input.creatorEmail ?? input.creator_email
+      );
+      const result = createDraftMemo({ ...input, creatorEmail });
+      const warn =
+        creatorEmailSender &&
+        (await creatorEmailSender.sendDraftToCreator({
+          to: creatorEmail,
+          memoNumber: result.memo_number,
+          docPath: result.file_path,
+        }));
+      if (warn) result.emailWarning = warn;
       res.status(201).json(result);
     } catch (err) {
       res.status(400).json({ error: String(err.message || err) });

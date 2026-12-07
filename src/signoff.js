@@ -7,6 +7,8 @@ import {
   resolveApproveUiPassword,
   resolveDraftUiPassword,
 } from "./draft-ui-auth.js";
+import { memoNumberFromDraft } from "./draft-edit.js";
+import { readDraftInput } from "./create-draft.js";
 import { decodeDataUri, parseSiteMemoHtml, readDocHtml } from "./memo-parse.js";
 import {
   decodeSignatureDataUrl,
@@ -220,7 +222,7 @@ function sendError(res, err) {
  * Approve / Request changes need email OTP (preferred) or the approve password
  * (see createApproveGate).
  */
-export function mountSignoffRoutes(app, { staticDir, approveGate }) {
+export function mountSignoffRoutes(app, { staticDir, approveGate, creatorEmailSender }) {
   const gate =
     approveGate ||
     createApproveGate({
@@ -324,7 +326,20 @@ export function mountSignoffRoutes(app, { staticDir, approveGate }) {
     "/api/drafts/:folder/approve",
     gate.middleware,
     wrap(async (req, res) => {
-      res.status(201).json(await approveDraft(req.params.folder, req.body || {}));
+      const result = await approveDraft(req.params.folder, req.body || {});
+      if (creatorEmailSender) {
+        const r = resolveDraftFolder(req.params.folder);
+        const sidecar = readDraftInput(r.docPath);
+        const memoNumber = memoNumberFromDraft(r.folder, r.docFile);
+        const warn = await creatorEmailSender.sendApprovedToCreator({
+          to: sidecar?.creatorEmail || "",
+          memoNumber,
+          docPath: r.docPath,
+          pdfPath: signedPdfPathFor(r.docPath),
+        });
+        if (warn) result.emailWarning = warn;
+      }
+      res.status(201).json(result);
     })
   );
 

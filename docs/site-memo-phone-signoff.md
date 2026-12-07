@@ -4,12 +4,13 @@ Last step before send-out: the fixed signer **KS Ho — Senior Technical Manager
 
 ## Flow
 
-1. Author creates a Draft in Draft UI, or opens an existing one with **Edit in Draft UI** / `/?edit=<token>`, edits fields and photo blocks, then **Save Draft .doc** (same folder + SM number; Word hand-edit still works).
+1. Author creates a Draft in Draft UI, or opens an existing one with **Edit in Draft UI** / `/?edit=<token>`, edits fields and photo blocks, then **Save Draft .doc** (same folder + SM number; Word hand-edit still works). Draft UI also collects the author’s email and (when SMTP is configured) emails the creator the generated memo files on **Create Draft** and after **Approve** (From = `SMTP_USER`).
 2. Draft UI → **Send for approval** (share) or **Copy link** (after Create/Save Draft, or in section 4 for any existing Draft). The link is `…/approve/<token>`, where `<token>` is the base64url of the folder name (only `A-Za-z0-9_-`: no spaces or parentheses, so WhatsApp cannot cut it at `SM-15`). The author's **Open preview (read-only)** (`/preview/<token>`) has no Approve button or signature pad. KS Ho uses the shared approve link. After Save, refresh `/preview` or `/approve` to see the latest `.doc`.
 3. Approver opens the link (no login needed to view), checks Subject / From / meta / body / photos + captions, draws the signature (required), confirms the date (default today), taps **Send code** (email OTP to KS Ho), enters the code, then taps **Approve and sign** or **Request changes** (optional note). If email OTP is not configured, the page falls back to the approve password field instead.
 4. On approve the server writes next to the `.doc` (folder stays `(Draft)`):
    - `Site_Memo_LK-P01043-SM-NNN_signed.pdf` — letterhead on every page, stamp + drawn signature above `KS Ho / Senior Technical Manager`, plus "Date signed".
    - `Site_Memo_LK-P01043-SM-NNN.approval.json` — `status`, `approvedBy`, `approvedByTitle`, `approvedAt`, `signedDate`, `pdfPath`, `docSha256`, `note`.
+   (When SMTP is configured, it also emails the creator the editable `.doc` + the signed PDF. If SMTP/creator email is missing, approval still succeeds but the UI shows a warning.)
 5. Draft UI shows **Approved – awaiting send**. A human sends the PDF and renames `(Draft)` → `(Submitted)`. Nothing is auto-renamed or auto-sent.
 
 ### Request changes
@@ -43,6 +44,7 @@ Limits: the preview and PDF read the Draft's Word-HTML. If Word re-saves the `.d
 | --- | --- |
 | `src/signoff.js` | approve / request-changes / preview logic + Express routes (view by link token; actions behind OTP or password) |
 | `src/approve-otp.js` | SMTP email OTP send/verify, TTL, IP throttle |
+| `src/creator-email.js` | SMTP email delivery of the memo files to the author (creator) on Create + Approve |
 | `src/signoff-pdf.js` | stamp + signature overlay HTML, browser discovery, PDF render |
 | `src/signoff-store.js` | Draft folder lookup (Draft only), sidecar read/write, status |
 | `src/signature.js` | signature PNG validation (must contain ink), date parsing |

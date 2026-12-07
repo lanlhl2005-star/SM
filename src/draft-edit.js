@@ -7,6 +7,7 @@ import {
   writeDraftInput,
   draftInputPathFor,
 } from "./create-draft.js";
+import { normalizeEmail } from "./creator-email.js";
 import { resolveFromName } from "./from-options.js";
 import { writeSiteMemoDoc } from "./generate-doc.js";
 import { formatDocSeq } from "./memo-number.js";
@@ -160,6 +161,7 @@ export async function loadDraftForEdit(folderRef) {
       short_subject: sidecar.short_subject || "",
       body_intro: sidecar.body_intro || "",
       body_items: Array.isArray(sidecar.body_items) ? sidecar.body_items : [],
+      creator_email: sidecar.creatorEmail || "",
       photo_blocks: (sidecar.photo_blocks || []).map((b) => {
         const images = Array.isArray(b.images)
           ? b.images.map((rel) => ({
@@ -214,6 +216,7 @@ export async function loadDraftForEdit(folderRef) {
     short_subject: "",
     body_intro,
     body_items,
+    creator_email: "",
     photo_blocks,
   };
 }
@@ -243,6 +246,10 @@ export function updateDraftMemo(folderRef, input) {
   const copy_to = input.copy_to ?? "";
   const body_intro = input.body_intro || "";
   const short_subject = String(input.short_subject || "").trim();
+  const prevSidecar = readDraftInput(r.docPath);
+  const creatorEmail = normalizeEmail(
+    input.creatorEmail ?? input.creator_email ?? prevSidecar?.creatorEmail
+  );
 
   const hashBefore = (() => {
     try {
@@ -273,6 +280,7 @@ export function updateDraftMemo(folderRef, input) {
     short_subject,
     body_intro,
     body_items,
+    creatorEmail,
     photo_blocks: photo_blocks.map((b) => ({
       images: b.images,
       caption: b.caption,

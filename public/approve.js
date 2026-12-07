@@ -307,12 +307,19 @@ function bindSign(d) {
     approveBtn.disabled = true;
     changesBtn.disabled = true;
     try {
-      await call(`${apiBase}/${action}`, {
+      const data = await call(`${apiBase}/${action}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
       await load();
+      if (data?.emailWarning) {
+        const warn = document.getElementById("msg");
+        if (warn) {
+          warn.textContent = data.emailWarning;
+          warn.className = "msg warn";
+        }
+      }
     } catch (err) {
       onActionError(err, msg);
       approveBtn.disabled = pad.isEmpty();
