@@ -335,59 +335,10 @@ export function draftFolderName(nn, shortSubject) {
   return `SM-${nn} ${shortSubject} (Draft)`;
 }
 
-/** Base stem without role suffix: Site_Memo_LK-P01043-SM-001 */
-export function memoBaseName(seq3) {
+export function memoFileName(seq3) {
+  // Samples: Site_Memo_LK-P01043-SM-001.doc
   const code = config.projectCode.startsWith("LK-")
     ? config.projectCode
     : `${config.partyCode}-${config.projectCode}`;
-  return `Site_Memo_${code}-SM-${seq3}`;
-}
-
-/**
- * Single editable Site Memo `.doc` (classic printable naming).
- * Create/Save Draft writes only this file.
- */
-export function memoFileName(seq3) {
-  return `${memoBaseName(seq3)}.doc`;
-}
-
-/**
- * @deprecated Dual-output era. Resolve still accepts `*_draft_system.doc` if present.
- */
-export function memoSystemFileName(seq3) {
-  return `${memoBaseName(seq3)}_draft_system.doc`;
-}
-
-/**
- * @deprecated Dual-output era. Resolve still accepts `*_print.doc` if present.
- */
-export function memoPrintFileName(seq3) {
-  return `${memoBaseName(seq3)}_print.doc`;
-}
-
-/** Strip role suffixes so signed PDF / backup share one base stem. */
-export function memoBaseFromDocFile(fileName) {
-  return String(fileName || "")
-    .replace(/\.doc$/i, "")
-    .replace(/_draft_system$/i, "")
-    .replace(/_print$/i, "")
-    .replace(/_signed_backup$/i, "");
-}
-
-/** True for classic `Site_Memo_…-SM-NNN.doc` (no `_draft_system` / `_print` / backup). */
-export function isClassicMemoDocFile(fileName) {
-  return /^Site_Memo_.+-SM-\d{1,4}\.doc$/i.test(String(fileName || ""));
-}
-
-/** @deprecated Prefer classic memoFileName; kept for legacy dual folders. */
-export function printDocPathFor(docPath) {
-  const dir = path.dirname(docPath);
-  const base = memoBaseFromDocFile(path.basename(docPath));
-  return path.join(dir, `${base}_print.doc`);
-}
-
-export function signedBackupDocPathFor(docPath) {
-  const dir = path.dirname(docPath);
-  const base = memoBaseFromDocFile(path.basename(docPath));
-  return path.join(dir, `${base}_signed_backup.doc`);
+  return `Site_Memo_${code}-SM-${seq3}.doc`;
 }

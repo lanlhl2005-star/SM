@@ -3,20 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { config } from "./config.js";
 
-import {
-  isClassicMemoDocFile,
-  memoBaseFromDocFile,
-  printDocPathFor,
-  signedBackupDocPathFor,
-} from "./paths.js";
-
-export { printDocPathFor, signedBackupDocPathFor };
-
 export const APPROVAL_SUFFIX = ".approval.json";
 export const SIGNED_PDF_SUFFIX = "_signed.pdf";
-export const DRAFT_SYSTEM_SUFFIX = "_draft_system.doc";
-export const PRINT_DOC_SUFFIX = "_print.doc";
-export const SIGNED_BACKUP_SUFFIX = "_signed_backup.doc";
 
 export class SignoffError extends Error {
   constructor(message, status = 400, code = null) {
@@ -30,53 +18,8 @@ export function sidecarPathFor(docPath) {
   return docPath.replace(/\.doc$/i, APPROVAL_SUFFIX);
 }
 
-/** Signed PDF beside the memo: always `{base}_signed.pdf` (not `_draft_system_signed`). */
 export function signedPdfPathFor(docPath) {
-  const dir = path.dirname(docPath);
-  const base = memoBaseFromDocFile(path.basename(docPath));
-  return path.join(dir, `${base}${SIGNED_PDF_SUFFIX}`);
-}
-
-/** Archive signed PDF and Word backup with a shared timestamp suffix. */
-export function archiveSignedArtifacts(docPath) {
-  const stamp = new Date()
-    .toISOString()
-    .replace(/[-:]/g, "")
-    .replace(/\..*$/, "")
-    .replace("T", "-");
-  const pdfPath = signedPdfPathFor(docPath);
-  const backupPath = signedBackupDocPathFor(docPath);
-  let supersededPdf = null;
-  let supersededBackupDoc = null;
-  if (fs.existsSync(pdfPath)) {
-    supersededPdf = pdfPath.replace(
-      /_signed\.pdf$/i,
-      `_signed_superseded_${stamp}.pdf`
-    );
-    fs.renameSync(pdfPath, supersededPdf);
-  }
-  if (fs.existsSync(backupPath)) {
-    supersededBackupDoc = backupPath.replace(
-      /_signed_backup\.doc$/i,
-      `_signed_backup_superseded_${stamp}.doc`
-    );
-    fs.renameSync(backupPath, supersededBackupDoc);
-  }
-  return { supersededPdf, supersededBackupDoc };
-}
-
-/** Role docs that must not be treated as the Draft UI system .doc. */
-export function isAuxiliaryMemoDoc(fileName) {
-  const f = String(fileName || "");
-  return (
-    /_print\.doc$/i.test(f) ||
-    /_signed_backup\.doc$/i.test(f) ||
-    /^~\$/.test(f)
-  );
-}
-
-export function isDraftSystemDoc(fileName) {
-  return /_draft_system\.doc$/i.test(String(fileName || ""));
+  return docPath.replace(/\.doc$/i, SIGNED_PDF_SUFFIX);
 }
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{8,}$/;
@@ -124,14 +67,10 @@ export function resolveDraftFolder(folderRef) {
 
   const docs = fs
     .readdirSync(dir)
-    .filter((f) => /\.doc$/i.test(f) && !isAuxiliaryMemoDoc(f))
+    .filter((f) => /\.doc$/i.test(f) && !f.startsWith("~$"))
     .sort();
   if (!docs.length) throw new SignoffError(`No .doc in ${name}`, 404, "NO_DOC");
-  // Prefer classic Site_Memo_…-SM-NNN.doc; then legacy *_draft_system.doc; else any.
-  const classic = docs.find((f) => isClassicMemoDocFile(f));
-  const system = docs.find((f) => isDraftSystemDoc(f));
-  const docFile = classic || system || docs[0];
-  return { folder: name, dir, docFile, docPath: path.join(dir, docFile) };
+  return { folder: name, dir, docFile: docs[0], docPath: path.join(dir, docs[0]) };
 }
 
 export function sha256File(filePath) {

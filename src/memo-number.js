@@ -25,10 +25,7 @@ export function scanExistingSequences() {
     }
     if (!st.isDirectory()) continue;
     for (const file of fs.readdirSync(full)) {
-      const fm =
-        /SM-(\d{1,4})(?:R\d+)?(?:_draft_system|_print|_signed_backup)?\.doc$/i.exec(
-          file
-        );
+      const fm = /SM-(\d{1,4})(?:R\d+)?\.doc$/i.exec(file);
       if (fm) nums.add(Number(fm[1]));
     }
   }

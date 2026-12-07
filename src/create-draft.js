@@ -83,8 +83,8 @@ function todayDdMmYyyy() {
 }
 
 /**
- * Create Draft-only Site Memo folder + one unlocked classic `.doc`
- * (`Site_Memo_…-SM-NNN.doc`). Never writes (Submitted).
+ * Create Draft-only Site Memo folder + unlocked .doc.
+ * Never writes (Submitted).
  */
 export function createDraftMemo(input) {
   const subject = String(input.subject || "").trim();
@@ -124,7 +124,7 @@ export function createDraftMemo(input) {
   const copy_to = input.copy_to ?? "";
   const body_intro = input.body_intro || "";
 
-  const payload = {
+  writeSiteMemoDoc(filePath, {
     date,
     memo_number: seq3,
     from_name,
@@ -133,9 +133,7 @@ export function createDraftMemo(input) {
     body_intro,
     body_items,
     photo_blocks,
-  };
-
-  writeSiteMemoDoc(filePath, payload);
+  });
 
   writeDraftInput(filePath, {
     date,

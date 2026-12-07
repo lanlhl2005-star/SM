@@ -7,10 +7,6 @@ import { extractLetterheadPngFromTemplate } from "./generate-doc.js";
 
 export const STAMP_PNG = path.join(config.root, "assets", "lap-kei-company-stamp.png");
 
-/** Stamp PNG pixel size (assets/lap-kei-company-stamp.png). */
-export const STAMP_PNG_WIDTH_PX = 634;
-export const STAMP_PNG_HEIGHT_PX = 658;
-
 /**
  * Physical print diameter of the stamp's outermost circle on A4 (mm).
  * PDF CSS uses `mm` so Chromium print-to-PDF matches the paper size.
@@ -28,20 +24,6 @@ export const STAMP_INK_DIAMETER_OVER_WIDTH = 602.4757256520797 / 634;
 export const STAMP_IMG_WIDTH_MM =
   Math.round((STAMP_OUTER_DIAMETER_MM / STAMP_INK_DIAMETER_OVER_WIDTH) * 100) / 100;
 
-/** Same stamp width in pt (Word-HTML backup; 1 in = 25.4 mm = 72 pt). */
-export const STAMP_IMG_WIDTH_PT =
-  Math.round(((STAMP_IMG_WIDTH_MM * 72) / 25.4) * 100) / 100;
-
-/** Stamp height in pt keeping the PNG aspect ratio. */
-export const STAMP_IMG_HEIGHT_PT =
-  Math.round(
-    (STAMP_IMG_WIDTH_PT * (STAMP_PNG_HEIGHT_PX / STAMP_PNG_WIDTH_PX)) * 100
-  ) / 100;
-
-/** Signature overlay box used by the signed PDF (and Word backup). */
-export const SIG_MAX_WIDTH_PT = 190;
-export const SIG_MAX_HEIGHT_PT = 66;
-
 function escapeHtml(s) {
   return String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -54,87 +36,18 @@ export function pngDataUri(buf) {
   return `data:image/png;base64,${Buffer.from(buf).toString("base64")}`;
 }
 
-/** Read PNG IHDR width/height from a data URI or raw buffer; null if unknown. */
-export function pngPixelSize(dataUriOrBuf) {
-  try {
-    let buf;
-    if (Buffer.isBuffer(dataUriOrBuf)) buf = dataUriOrBuf;
-    else {
-      const m = String(dataUriOrBuf || "").match(
-        /^data:image\/png;base64,(.+)$/i
-      );
-      if (!m) return null;
-      buf = Buffer.from(m[1], "base64");
-    }
-    if (buf.length < 24) return null;
-    if (buf.toString("ascii", 12, 16) !== "IHDR") return null;
-    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Fit a signature into SIG_MAX_*_PT like CSS max-width/max-height on the PDF
- * overlay (96 dpi intrinsic → pt; never upscale).
- * Unknown pixel size falls back to the full max box.
- */
-export function fitSignaturePt(pixelWidth, pixelHeight) {
-  if (
-    !Number.isFinite(pixelWidth) ||
-    !Number.isFinite(pixelHeight) ||
-    pixelWidth <= 0 ||
-    pixelHeight <= 0
-  ) {
-    return { widthPt: SIG_MAX_WIDTH_PT, heightPt: SIG_MAX_HEIGHT_PT };
-  }
-  const intrinsicWpt = (pixelWidth * 72) / 96;
-  const intrinsicHpt = (pixelHeight * 72) / 96;
-  const scale = Math.min(
-    1,
-    SIG_MAX_WIDTH_PT / intrinsicWpt,
-    SIG_MAX_HEIGHT_PT / intrinsicHpt
-  );
-  return {
-    widthPt: Math.round(intrinsicWpt * scale * 100) / 100,
-    heightPt: Math.round(intrinsicHpt * scale * 100) / 100,
-  };
-}
-
-function ptToCssPx(pt) {
-  return Math.max(1, Math.round((Number(pt) * 96) / 72));
-}
-
 /**
  * Stamp sits over the company line and overlaps the top of the signature; the
  * handwritten signature is above the printed name, as on the template's blank
  * lines between "Lap Kei Engineering Co., Ltd." and "KS Ho".
  * Stamp outer circle prints at STAMP_OUTER_DIAMETER_MM on A4.
- *
- * @param {{ signatureDataUri: string, stampDataUri: string, forWord?: boolean }} opts
- * `forWord: true` uses explicit pt + HTML width/height so Word matches the PDF
- * overlay sizes (Word ignores max-width/max-height and often ignores CSS mm).
  */
-export function signBlockHtml({ signatureDataUri, stampDataUri, forWord = false }) {
-  if (forWord) {
-    const stampW = STAMP_IMG_WIDTH_PT;
-    const stampH = STAMP_IMG_HEIGHT_PT;
-    const px = pngPixelSize(signatureDataUri);
-    const fit = fitSignaturePt(px?.width, px?.height);
-    return `<div class="sm-sign-block" style="position:relative;height:84pt;margin:0;">
-  <img class="sm-stamp" alt="Company stamp" src="${stampDataUri}"
-    width="${ptToCssPx(stampW)}" height="${ptToCssPx(stampH)}"
-    style="position:absolute;left:112pt;top:-18pt;width:${stampW}pt;height:${stampH}pt;opacity:0.85;mix-blend-mode:multiply;clip-path:circle(48% at 50% 50%);filter:contrast(1.5) brightness(1.08);"/>
-  <img class="sm-signature" alt="Signature" src="${signatureDataUri}"
-    width="${ptToCssPx(fit.widthPt)}" height="${ptToCssPx(fit.heightPt)}"
-    style="position:absolute;left:4pt;top:6pt;width:${fit.widthPt}pt;height:${fit.heightPt}pt;"/>
-</div>`;
-  }
+export function signBlockHtml({ signatureDataUri, stampDataUri }) {
   return `<div class="sm-sign-block" style="position:relative;height:84pt;margin:0;">
   <img class="sm-stamp" alt="Company stamp" src="${stampDataUri}"
     style="position:absolute;left:112pt;top:-18pt;width:${STAMP_IMG_WIDTH_MM}mm;height:auto;opacity:0.85;mix-blend-mode:multiply;clip-path:circle(48% at 50% 50%);filter:contrast(1.5) brightness(1.08);"/>
   <img class="sm-signature" alt="Signature" src="${signatureDataUri}"
-    style="position:absolute;left:4pt;top:6pt;max-width:${SIG_MAX_WIDTH_PT}pt;max-height:${SIG_MAX_HEIGHT_PT}pt;"/>
+    style="position:absolute;left:4pt;top:6pt;max-width:190pt;max-height:66pt;"/>
 </div>`;
 }
 
@@ -147,19 +60,29 @@ const PDF_CSS = `
 </style>`;
 
 /**
- * Insert stamp + signature + date into the Word-HTML sign-off blank area.
- * Does not strip the Word header table (needed for editable .doc backup).
+ * Turn the draft's Word-HTML into print HTML with letterhead repeated on every
+ * page, plus the stamp + drawn signature + signer lines in the sign-off area.
  */
-export function insertSignBlockIntoDocHtml(docHtml, opts) {
+export function buildSignedPdfHtml(docHtml, opts) {
+  return buildSignedPdf(docHtml, opts).html;
+}
+
+/** Same as buildSignedPdfHtml, plus the letterhead data URI for the page header. */
+export function buildSignedPdf(docHtml, opts) {
   const signerName = opts.signerName || config.projectLocked.signatory_name;
   const signerTitle = opts.signerTitle || config.projectLocked.signatory_title;
   let html = String(docHtml);
 
-  const block = signBlockHtml({
-    signatureDataUri: opts.signatureDataUri,
-    stampDataUri: opts.stampDataUri,
-    forWord: Boolean(opts.forWord),
-  });
+  let letterheadSrc = null;
+  const hdr = html.match(/<table id="hrdftrtbl"[\s\S]*?<\/table>/);
+  if (hdr) {
+    const m = hdr[0].match(/<img\b[^>]*?\bsrc=["'](data:image\/[^"']+)["']/i);
+    if (m) letterheadSrc = m[1];
+    html = html.replace(hdr[0], "");
+  }
+  if (!letterheadSrc) letterheadSrc = pngDataUri(extractLetterheadPngFromTemplate());
+
+  const block = signBlockHtml(opts);
   const dateLine = `<p class="MsoNormal" style="margin:2pt 0 0 0;font-size:9pt;font-family:Calibri;">Date signed: ${escapeHtml(opts.signedDate)}</p>`;
 
   const yf = html.indexOf("Yours faithfully,");
@@ -191,49 +114,7 @@ export function insertSignBlockIntoDocHtml(docHtml, opts) {
       ? html.replace(/<\/body>/i, `${tail}</body>`)
       : html + tail;
   }
-  return html;
-}
 
-/**
- * Editable Word-HTML backup of the approved memo (stamp + signature when
- * provided). Keeps the mso-header letterhead so Word can still print it.
- * Stamp/signature use explicit pt sizes matching the signed PDF overlay
- * (Word ignores max-width/max-height and often ignores CSS mm).
- */
-export function buildSignedBackupDocHtml(docHtml, opts) {
-  return insertSignBlockIntoDocHtml(docHtml, { ...opts, forWord: true });
-}
-
-/** Write unlocked signed Word backup beside the draft (UTF-8 BOM). */
-export function writeSignedBackupDoc(outPath, docHtml, opts) {
-  const html = buildSignedBackupDocHtml(docHtml, opts);
-  fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  fs.writeFileSync(outPath, `\uFEFF${html}`, "utf8");
-  return outPath;
-}
-
-/**
- * Turn the draft's Word-HTML into print HTML with letterhead repeated on every
- * page, plus the stamp + drawn signature + signer lines in the sign-off area.
- */
-export function buildSignedPdfHtml(docHtml, opts) {
-  return buildSignedPdf(docHtml, opts).html;
-}
-
-/** Same as buildSignedPdfHtml, plus the letterhead data URI for the page header. */
-export function buildSignedPdf(docHtml, opts) {
-  let html = String(docHtml);
-
-  let letterheadSrc = null;
-  const hdr = html.match(/<table id="hrdftrtbl"[\s\S]*?<\/table>/);
-  if (hdr) {
-    const m = hdr[0].match(/<img\b[^>]*?\bsrc=["'](data:image\/[^"']+)["']/i);
-    if (m) letterheadSrc = m[1];
-    html = html.replace(hdr[0], "");
-  }
-  if (!letterheadSrc) letterheadSrc = pngDataUri(extractLetterheadPngFromTemplate());
-
-  html = insertSignBlockIntoDocHtml(html, opts);
   html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${PDF_CSS}</head>`) : PDF_CSS + html;
   return { html, letterheadSrc };
 }
