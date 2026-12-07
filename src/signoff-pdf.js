@@ -60,27 +60,13 @@ const PDF_CSS = `
 </style>`;
 
 /**
- * Turn the draft's Word-HTML into print HTML with letterhead repeated on every
- * page, plus the stamp + drawn signature + signer lines in the sign-off area.
+ * Insert stamp + signature + date into the Word-HTML sign-off blank area.
+ * Does not strip the Word header table (needed for editable .doc backup).
  */
-export function buildSignedPdfHtml(docHtml, opts) {
-  return buildSignedPdf(docHtml, opts).html;
-}
-
-/** Same as buildSignedPdfHtml, plus the letterhead data URI for the page header. */
-export function buildSignedPdf(docHtml, opts) {
+export function insertSignBlockIntoDocHtml(docHtml, opts) {
   const signerName = opts.signerName || config.projectLocked.signatory_name;
   const signerTitle = opts.signerTitle || config.projectLocked.signatory_title;
   let html = String(docHtml);
-
-  let letterheadSrc = null;
-  const hdr = html.match(/<table id="hrdftrtbl"[\s\S]*?<\/table>/);
-  if (hdr) {
-    const m = hdr[0].match(/<img\b[^>]*?\bsrc=["'](data:image\/[^"']+)["']/i);
-    if (m) letterheadSrc = m[1];
-    html = html.replace(hdr[0], "");
-  }
-  if (!letterheadSrc) letterheadSrc = pngDataUri(extractLetterheadPngFromTemplate());
 
   const block = signBlockHtml(opts);
   const dateLine = `<p class="MsoNormal" style="margin:2pt 0 0 0;font-size:9pt;font-family:Calibri;">Date signed: ${escapeHtml(opts.signedDate)}</p>`;
@@ -114,7 +100,47 @@ export function buildSignedPdf(docHtml, opts) {
       ? html.replace(/<\/body>/i, `${tail}</body>`)
       : html + tail;
   }
+  return html;
+}
 
+/**
+ * Editable Word-HTML backup of the approved memo (stamp + signature when
+ * provided). Keeps the mso-header letterhead so Word can still print it.
+ */
+export function buildSignedBackupDocHtml(docHtml, opts) {
+  return insertSignBlockIntoDocHtml(docHtml, opts);
+}
+
+/** Write unlocked signed Word backup beside the draft (UTF-8 BOM). */
+export function writeSignedBackupDoc(outPath, docHtml, opts) {
+  const html = buildSignedBackupDocHtml(docHtml, opts);
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, `\uFEFF${html}`, "utf8");
+  return outPath;
+}
+
+/**
+ * Turn the draft's Word-HTML into print HTML with letterhead repeated on every
+ * page, plus the stamp + drawn signature + signer lines in the sign-off area.
+ */
+export function buildSignedPdfHtml(docHtml, opts) {
+  return buildSignedPdf(docHtml, opts).html;
+}
+
+/** Same as buildSignedPdfHtml, plus the letterhead data URI for the page header. */
+export function buildSignedPdf(docHtml, opts) {
+  let html = String(docHtml);
+
+  let letterheadSrc = null;
+  const hdr = html.match(/<table id="hrdftrtbl"[\s\S]*?<\/table>/);
+  if (hdr) {
+    const m = hdr[0].match(/<img\b[^>]*?\bsrc=["'](data:image\/[^"']+)["']/i);
+    if (m) letterheadSrc = m[1];
+    html = html.replace(hdr[0], "");
+  }
+  if (!letterheadSrc) letterheadSrc = pngDataUri(extractLetterheadPngFromTemplate());
+
+  html = insertSignBlockIntoDocHtml(html, opts);
   html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${PDF_CSS}</head>`) : PDF_CSS + html;
   return { html, letterheadSrc };
 }
