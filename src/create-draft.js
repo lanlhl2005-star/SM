@@ -11,8 +11,7 @@ import {
 import { folderToken } from "./signoff-store.js";
 import {
   draftFolderName,
-  memoPrintFileName,
-  memoSystemFileName,
+  memoFileName,
   resolvePhotoPath,
   sanitizeShortSubject,
 } from "./paths.js";
@@ -84,10 +83,8 @@ function todayDdMmYyyy() {
 }
 
 /**
- * Create Draft-only Site Memo folder + dual unlocked .doc outputs:
- * - `*_draft_system.doc` — system-readable for Draft UI / approve
- * - `*_print.doc` — human-printable wet-sign copy (same Site Memo style)
- * Never writes (Submitted).
+ * Create Draft-only Site Memo folder + one unlocked classic `.doc`
+ * (`Site_Memo_…-SM-NNN.doc`). Never writes (Submitted).
  */
 export function createDraftMemo(input) {
   const subject = String(input.subject || "").trim();
@@ -110,10 +107,8 @@ export function createDraftMemo(input) {
     throw new Error(`Draft folder already exists: ${folder}`);
   }
 
-  const file = memoSystemFileName(seq3);
+  const file = memoFileName(seq3);
   const filePath = path.join(folderPath, file);
-  const printFile = memoPrintFileName(seq3);
-  const printPath = path.join(folderPath, printFile);
 
   fs.mkdirSync(folderPath, { recursive: true });
 
@@ -141,7 +136,6 @@ export function createDraftMemo(input) {
   };
 
   writeSiteMemoDoc(filePath, payload);
-  writeSiteMemoDoc(printPath, payload);
 
   writeDraftInput(filePath, {
     date,
@@ -166,8 +160,6 @@ export function createDraftMemo(input) {
     folder_path: folderPath,
     file_name: file,
     file_path: filePath,
-    print_file_name: printFile,
-    print_file_path: printPath,
     status: "Draft",
     approve_path: `/approve/${folderToken(folder)}`,
     preview_path: `/preview/${folderToken(folder)}`,
