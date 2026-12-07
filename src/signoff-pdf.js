@@ -7,6 +7,23 @@ import { extractLetterheadPngFromTemplate } from "./generate-doc.js";
 
 export const STAMP_PNG = path.join(config.root, "assets", "lap-kei-company-stamp.png");
 
+/**
+ * Physical print diameter of the stamp's outermost circle on A4 (mm).
+ * PDF CSS uses `mm` so Chromium print-to-PDF matches the paper size.
+ */
+export const STAMP_OUTER_DIAMETER_MM = 17;
+
+/**
+ * Ink outer-circle diameter ÷ PNG width for assets/lap-kei-company-stamp.png
+ * (634×658 RGB). Img CSS width is diameter / this so the printed circle is
+ * STAMP_OUTER_DIAMETER_MM (aspect ratio kept; height:auto; no crop).
+ */
+export const STAMP_INK_DIAMETER_OVER_WIDTH = 602.4757256520797 / 634;
+
+/** CSS width for the stamp img so the outer ink circle prints at 17 mm. */
+export const STAMP_IMG_WIDTH_MM =
+  Math.round((STAMP_OUTER_DIAMETER_MM / STAMP_INK_DIAMETER_OVER_WIDTH) * 100) / 100;
+
 function escapeHtml(s) {
   return String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -23,11 +40,12 @@ export function pngDataUri(buf) {
  * Stamp sits over the company line and overlaps the top of the signature; the
  * handwritten signature is above the printed name, as on the template's blank
  * lines between "Lap Kei Engineering Co., Ltd." and "KS Ho".
+ * Stamp outer circle prints at STAMP_OUTER_DIAMETER_MM on A4.
  */
 export function signBlockHtml({ signatureDataUri, stampDataUri }) {
   return `<div class="sm-sign-block" style="position:relative;height:84pt;margin:0;">
   <img class="sm-stamp" alt="Company stamp" src="${stampDataUri}"
-    style="position:absolute;left:112pt;top:-18pt;width:100pt;opacity:0.85;mix-blend-mode:multiply;clip-path:circle(48% at 50% 50%);filter:contrast(1.5) brightness(1.08);"/>
+    style="position:absolute;left:112pt;top:-18pt;width:${STAMP_IMG_WIDTH_MM}mm;height:auto;opacity:0.85;mix-blend-mode:multiply;clip-path:circle(48% at 50% 50%);filter:contrast(1.5) brightness(1.08);"/>
   <img class="sm-signature" alt="Signature" src="${signatureDataUri}"
     style="position:absolute;left:4pt;top:6pt;max-width:190pt;max-height:66pt;"/>
 </div>`;
