@@ -4,7 +4,6 @@ import path from "node:path";
 import { config } from "./config.js";
 
 import {
-  isClassicMemoDocFile,
   memoBaseFromDocFile,
   printDocPathFor,
   signedBackupDocPathFor,
@@ -127,10 +126,9 @@ export function resolveDraftFolder(folderRef) {
     .filter((f) => /\.doc$/i.test(f) && !isAuxiliaryMemoDoc(f))
     .sort();
   if (!docs.length) throw new SignoffError(`No .doc in ${name}`, 404, "NO_DOC");
-  // Prefer classic Site_Memo_…-SM-NNN.doc; then legacy *_draft_system.doc; else any.
-  const classic = docs.find((f) => isClassicMemoDocFile(f));
+  // Prefer *_draft_system.doc; fall back to legacy Site_Memo_…-SM-NNN.doc.
   const system = docs.find((f) => isDraftSystemDoc(f));
-  const docFile = classic || system || docs[0];
+  const docFile = system || docs[0];
   return { folder: name, dir, docFile, docPath: path.join(dir, docFile) };
 }
 

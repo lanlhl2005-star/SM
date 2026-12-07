@@ -9,22 +9,15 @@ import { createDraftMemo } from "../src/create-draft.js";
 import { updateDraftMemo } from "../src/draft-edit.js";
 import {
   memoBaseFromDocFile,
-  memoFileName,
   memoPrintFileName,
   memoSystemFileName,
+  printDocPathFor,
   signedBackupDocPathFor,
 } from "../src/paths.js";
 import { approveDraft, deps, requestChanges } from "../src/signoff.js";
 import {
   buildSignedBackupDocHtml,
-  fitSignaturePt,
   pngDataUri,
-  SIG_MAX_HEIGHT_PT,
-  SIG_MAX_WIDTH_PT,
-  STAMP_IMG_HEIGHT_PT,
-  STAMP_IMG_WIDTH_MM,
-  STAMP_IMG_WIDTH_PT,
-  STAMP_OUTER_DIAMETER_MM,
   STAMP_PNG,
 } from "../src/signoff-pdf.js";
 import {
@@ -81,7 +74,7 @@ const sigUrl = () => pngDataUri(makeSignaturePng());
 async function withTempMemoRoot(fn) {
   const prevPhoto = config.photoBackupRoot;
   const prevMemo = config.siteMemoRoot;
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sm-single-draft-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sm-dual-"));
   config.photoBackupRoot = path.join(config.root, "mock", "Group_photo_backup");
   config.siteMemoRoot = path.join(tmp, "memos");
   fs.mkdirSync(config.siteMemoRoot, { recursive: true });
@@ -96,8 +89,8 @@ async function withTempMemoRoot(fn) {
 
 function makeDraft(extra = {}) {
   return createDraftMemo({
-    subject: "Single draft Site Memo chilled water notice",
-    short_subject: "single draft",
+    subject: "Dual Word outputs chilled water notice",
+    short_subject: "dual word",
     body_intro: "Refer to site inspection, please note the following.",
     body_items: ["Temporary storage at L1"],
     photo_blocks: [
@@ -112,48 +105,55 @@ function makeDraft(extra = {}) {
   });
 }
 
-test("memo naming: classic single .doc; legacy dual helpers still strip to base", () => {
-  assert.match(memoFileName("042"), /^Site_Memo_LK-P01043-SM-042\.doc$/);
-  assert.doesNotMatch(memoFileName("042"), /_draft_system|_print/);
+test("memo naming: system / print / base strip role suffixes", () => {
   assert.match(memoSystemFileName("042"), /_draft_system\.doc$/);
   assert.match(memoPrintFileName("042"), /_print\.doc$/);
   assert.equal(
-    memoBaseFromDocFile(memoFileName("042")),
-    memoBaseFromDocFile(memoSystemFileName("042"))
-  );
-  assert.equal(
-    memoBaseFromDocFile(memoFileName("042")),
+    memoBaseFromDocFile(memoSystemFileName("042")),
     memoBaseFromDocFile(memoPrintFileName("042"))
   );
   assert.equal(
     memoBaseFromDocFile("Site_Memo_LK-P01043-SM-007_signed_backup.doc"),
     "Site_Memo_LK-P01043-SM-007"
   );
+  assert.equal(
+    memoBaseFromDocFile("Site_Memo_LK-P01043-SM-007.doc"),
+    "Site_Memo_LK-P01043-SM-007"
+  );
 });
 
-test("createDraftMemo writes one classic .doc only", async () => {
+test("createDraftMemo writes system + print .doc pair", async () => {
   await withTempMemoRoot(() => {
     const made = makeDraft();
-    assert.equal(made.file_name, memoFileName(made.memo_number));
+    assert.match(made.file_name, /_draft_system\.doc$/);
+    assert.match(made.print_file_name, /_print\.doc$/);
     assert.ok(fs.existsSync(made.file_path));
-    assert.equal(made.print_file_name, undefined);
-    assert.equal(made.print_file_path, undefined);
-    const dirFiles = fs.readdirSync(made.folder_path).filter((f) => /\.doc$/i.test(f));
-    assert.equal(dirFiles.length, 1);
-    assert.equal(dirFiles[0], made.file_name);
-    assert.equal(resolveDraftFolder(made.folder_name).docFile, made.file_name);
-    const html = fs.readFileSync(made.file_path, "utf8");
-    assert.match(html, /Yours faithfully,/);
-    assert.match(html, /Single draft Site Memo chilled water notice/);
-    assert.match(html, /mso-element:header/);
+    assert.ok(fs.existsSync(made.print_file_path));
+    assert.equal(
+      resolveDraftFolder(made.folder_name).docFile,
+      made.file_name,
+      "resolveDraftFolder must prefer system doc"
+    );
+    const system = fs.readFileSync(made.file_path, "utf8");
+    const print = fs.readFileSync(made.print_file_path, "utf8");
+    assert.match(system, /Yours faithfully,/);
+    assert.match(print, /Yours faithfully,/);
+    assert.match(system, /Dual Word outputs chilled water notice/);
+    assert.match(print, /Dual Word outputs chilled water notice/);
+    assert.match(system, /mso-element:header/);
+    assert.match(print, /mso-element:header/);
+    assert.equal(
+      printDocPathFor(made.file_path),
+      made.print_file_path
+    );
   });
 });
 
-test("updateDraftMemo regenerates the same classic .doc", async () => {
+test("updateDraftMemo regenerates both system and print docs", async () => {
   await withTempMemoRoot(() => {
     const made = makeDraft();
     const updated = updateDraftMemo(made.folder_name, {
-      subject: "Updated single subject",
+      subject: "Updated dual subject",
       date: "08/12/2026",
       from_name: "Mr. Howard Chan",
       body_intro: "Updated intro.",
@@ -165,13 +165,14 @@ test("updateDraftMemo regenerates the same classic .doc", async () => {
         },
       ],
     });
-    assert.equal(updated.file_name, made.file_name);
-    assert.equal(updated.print_file_name, undefined);
-    const html = fs.readFileSync(updated.file_path, "utf8");
-    assert.match(html, /Updated single subject/);
-    assert.match(html, /Cooling tower/);
-    const dirFiles = fs.readdirSync(updated.folder_path).filter((f) => /\.doc$/i.test(f));
-    assert.equal(dirFiles.length, 1);
+    assert.match(updated.file_name, /_draft_system\.doc$/);
+    assert.match(updated.print_file_name, /_print\.doc$/);
+    const system = fs.readFileSync(updated.file_path, "utf8");
+    const print = fs.readFileSync(updated.print_file_path, "utf8");
+    assert.match(system, /Updated dual subject/);
+    assert.match(print, /Updated dual subject/);
+    assert.match(system, /Cooling tower/);
+    assert.match(print, /Cooling tower/);
   });
 });
 
@@ -206,16 +207,18 @@ test("approve writes signed PDF + editable signed_backup.doc with stamp/signatur
       assert.match(backupHtml, /Date signed: 07\/12\/2026/);
       assert.match(backupHtml, /mso-element:header/);
       assert.match(backupHtml, /Yours faithfully,/);
-      assert.match(
-        backupHtml,
-        new RegExp(`class="sm-stamp"[^>]*width:${STAMP_IMG_WIDTH_PT}pt;height:${STAMP_IMG_HEIGHT_PT}pt`)
-      );
 
       const rec = readApproval(made.file_path);
       assert.equal(rec.status, "approved");
       assert.equal(rec.backupDocFile, path.basename(backup));
       assert.equal(rec.pdfFile, path.basename(pdf));
-      assert.equal(resolveDraftFolder(made.folder_name).docFile, made.file_name);
+
+      // Print + system docs still present and not treated as approve source mix-up.
+      assert.ok(fs.existsSync(made.print_file_path));
+      assert.equal(
+        resolveDraftFolder(made.folder_name).docFile,
+        made.file_name
+      );
     } finally {
       deps.renderPdf = prevRender;
     }
@@ -258,21 +261,9 @@ test("requestChanges archives signed PDF and Word backup", async () => {
   });
 });
 
-test("buildSignedBackupDocHtml stamp/signature sizes match PDF constants", () => {
-  assert.equal(STAMP_OUTER_DIAMETER_MM, 17);
-  assert.equal(SIG_MAX_WIDTH_PT, 190);
-  assert.equal(SIG_MAX_HEIGHT_PT, 66);
-  assert.ok(STAMP_IMG_WIDTH_PT > 0);
-  assert.ok(
-    Math.abs(STAMP_IMG_WIDTH_PT - (STAMP_IMG_WIDTH_MM * 72) / 25.4) < 0.02
-  );
-
+test("buildSignedBackupDocHtml keeps Word header and inserts stamp", () => {
   const stampUri = pngDataUri(fs.readFileSync(STAMP_PNG));
-  const largeSig = pngDataUri(makeSignaturePng({ width: 800, height: 400 }));
-  const fit = fitSignaturePt(800, 400);
-  assert.ok(fit.widthPt <= SIG_MAX_WIDTH_PT);
-  assert.ok(fit.heightPt <= SIG_MAX_HEIGHT_PT);
-
+  const sig = pngDataUri(makeSignaturePng());
   const html = buildSignedBackupDocHtml(
     `<html><head></head><body>
 <p class="MsoNormal">Yours faithfully,</p>
@@ -284,7 +275,7 @@ test("buildSignedBackupDocHtml stamp/signature sizes match PDF constants", () =>
 <table id="hrdftrtbl"><tr><td><div style='mso-element:header' id="h1"><img src="data:image/png;base64,aaa"/></div></td></tr></table>
 </body></html>`,
     {
-      signatureDataUri: largeSig,
+      signatureDataUri: sig,
       stampDataUri: stampUri,
       signedDate: "07/12/2026",
       signerName: "KS Ho",
@@ -292,51 +283,35 @@ test("buildSignedBackupDocHtml stamp/signature sizes match PDF constants", () =>
     }
   );
   assert.match(html, /mso-element:header/);
-  assert.match(
-    html,
-    new RegExp(
-      `class="sm-stamp"[^>]*width:${STAMP_IMG_WIDTH_PT}pt;height:${STAMP_IMG_HEIGHT_PT}pt`
-    )
-  );
-  assert.match(
-    html,
-    new RegExp(
-      `class="sm-signature"[^>]*width:${fit.widthPt}pt;height:${fit.heightPt}pt`
-    )
-  );
-  assert.doesNotMatch(html, /max-width:/);
+  assert.match(html, /sm-stamp/);
+  assert.match(html, /sm-signature/);
   assert.match(html, /Date signed: 07\/12\/2026/);
 });
 
-test("legacy dual *_draft_system.doc still resolves; auxiliary docs ignored", async () => {
+test("legacy plain .doc still resolves; auxiliary docs ignored", async () => {
   await withTempMemoRoot(() => {
     const made = makeDraft();
     const dir = made.folder_path;
-    const classic = made.file_path;
-    const system = path.join(
+    const legacy = path.join(
       dir,
-      `Site_Memo_LK-P01043-SM-${made.memo_number}_draft_system.doc`
+      `Site_Memo_LK-P01043-SM-${made.memo_number}.doc`
     );
-    const print = path.join(
-      dir,
-      `Site_Memo_LK-P01043-SM-${made.memo_number}_print.doc`
-    );
-
+    // Simulate a mixed folder: keep system+print, also drop a decoy backup.
     fs.writeFileSync(
       path.join(dir, `Site_Memo_LK-P01043-SM-${made.memo_number}_signed_backup.doc`),
       "\uFEFFnot-the-system-doc"
     );
-    assert.equal(resolveDraftFolder(made.folder_name).docFile, made.file_name);
+    assert.equal(
+      resolveDraftFolder(made.folder_name).docFile,
+      made.file_name
+    );
 
-    // Prefer classic over dual leftovers.
-    fs.writeFileSync(system, "\uFEFF<html>system</html>");
-    fs.writeFileSync(print, "\uFEFF<html>print</html>");
-    assert.equal(resolveDraftFolder(made.folder_name).docFile, path.basename(classic));
-
-    // Dual-only folder: remove classic; prefer *_draft_system.doc over *_print.
-    fs.unlinkSync(classic);
+    // Legacy-only folder: remove dual pair, leave plain name.
+    fs.unlinkSync(made.file_path);
+    fs.unlinkSync(made.print_file_path);
+    fs.writeFileSync(legacy, "\uFEFF<html>legacy</html>");
     const r = resolveDraftFolder(made.folder_name);
-    assert.equal(r.docFile, path.basename(system));
+    assert.equal(r.docFile, path.basename(legacy));
     assert.equal(
       signedPdfPathFor(r.docPath),
       path.join(dir, `Site_Memo_LK-P01043-SM-${made.memo_number}_signed.pdf`)

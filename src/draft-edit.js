@@ -16,7 +16,7 @@ import {
   readDocHtml,
   splitBodyParagraphs,
 } from "./memo-parse.js";
-import { resolvePhotoPath } from "./paths.js";
+import { printDocPathFor, resolvePhotoPath } from "./paths.js";
 import {
   SignoffError,
   approvalStatus,
@@ -266,6 +266,8 @@ export function updateDraftMemo(folderRef, input) {
   };
 
   writeSiteMemoDoc(r.docPath, payload);
+  const printPath = printDocPathFor(r.docPath);
+  writeSiteMemoDoc(printPath, payload);
 
   writeDraftInput(r.docPath, {
     date,
@@ -291,6 +293,8 @@ export function updateDraftMemo(folderRef, input) {
     folder_path: r.dir,
     file_name: r.docFile,
     file_path: r.docPath,
+    print_file_name: path.basename(printPath),
+    print_file_path: printPath,
     status: "Draft",
     approval: approvalStatus(r.docPath),
     approve_path: `/approve/${folderToken(r.folder)}`,

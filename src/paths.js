@@ -343,29 +343,24 @@ export function memoBaseName(seq3) {
   return `Site_Memo_${code}-SM-${seq3}`;
 }
 
-/**
- * Single editable Site Memo `.doc` (classic printable naming).
- * Create/Save Draft writes only this file.
- */
-export function memoFileName(seq3) {
-  return `${memoBaseName(seq3)}.doc`;
-}
-
-/**
- * @deprecated Dual-output era. Resolve still accepts `*_draft_system.doc` if present.
- */
+/** System-readable Word-HTML used by Draft UI / approve / request-changes. */
 export function memoSystemFileName(seq3) {
   return `${memoBaseName(seq3)}_draft_system.doc`;
 }
 
-/**
- * @deprecated Dual-output era. Resolve still accepts `*_print.doc` if present.
- */
+/** Human-printable wet-sign copy (same printable Site Memo style, unlocked). */
 export function memoPrintFileName(seq3) {
   return `${memoBaseName(seq3)}_print.doc`;
 }
 
-/** Strip role suffixes so signed PDF / backup share one base stem. */
+/**
+ * @deprecated Prefer memoSystemFileName. Kept as the Draft UI / approve .doc name.
+ */
+export function memoFileName(seq3) {
+  return memoSystemFileName(seq3);
+}
+
+/** Strip role suffixes so signed PDF / print / backup share one base stem. */
 export function memoBaseFromDocFile(fileName) {
   return String(fileName || "")
     .replace(/\.doc$/i, "")
@@ -374,12 +369,6 @@ export function memoBaseFromDocFile(fileName) {
     .replace(/_signed_backup$/i, "");
 }
 
-/** True for classic `Site_Memo_…-SM-NNN.doc` (no `_draft_system` / `_print` / backup). */
-export function isClassicMemoDocFile(fileName) {
-  return /^Site_Memo_.+-SM-\d{1,4}\.doc$/i.test(String(fileName || ""));
-}
-
-/** @deprecated Prefer classic memoFileName; kept for legacy dual folders. */
 export function printDocPathFor(docPath) {
   const dir = path.dirname(docPath);
   const base = memoBaseFromDocFile(path.basename(docPath));
