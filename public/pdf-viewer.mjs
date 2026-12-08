@@ -14,9 +14,15 @@ function esc(s) {
 }
 
 function measureWidth(el) {
-  const w = el.clientWidth || el.parentElement?.clientWidth || 0;
+  // Fit page width to the viewer content box (exclude horizontal padding).
+  const cs = el.clientWidth > 0 ? getComputedStyle(el) : null;
+  const padX = cs
+    ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+    : 0;
+  const w = (el.clientWidth || el.parentElement?.clientWidth || 0) - padX;
   if (w > 0) return w;
-  return Math.min(window.innerWidth - 32, 720);
+  // Fallback before layout: prefer near-A4 CSS width on large screens (~794px at 96dpi).
+  return Math.min(Math.max(window.innerWidth - 48, 280), 1100);
 }
 
 /**

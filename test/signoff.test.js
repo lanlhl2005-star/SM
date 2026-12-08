@@ -928,3 +928,13 @@ test("token link still opens without login when OTP is configured", async () => 
     );
   });
 });
+
+test("desktop approve CSS widens wrap and tallens the PDF viewer pane", () => {
+  const css = fs.readFileSync(path.join(process.cwd(), "public/approve.css"), "utf8");
+  assert.match(css, /@media \(min-width:\s*900px\)/);
+  assert.match(css, /max-width:\s*min\(68rem/);
+  assert.match(css, /\.pdf-preview \.pdf-viewer\s*\{[^}]*height:\s*calc\(100dvh/s);
+  const viewer = fs.readFileSync(path.join(process.cwd(), "public/pdf-viewer.mjs"), "utf8");
+  assert.match(viewer, /1100/);
+  assert.match(viewer, /paddingLeft/);
+});
