@@ -19,12 +19,14 @@ import {
   approveUrlPath,
   deps,
   draftPreview,
+  previewPdfFile,
   previewUrlPath,
   requestChanges,
 } from "../src/signoff.js";
 import {
   buildSignedPdf,
   buildSignedPdfHtml,
+  buildUnsignedPdf,
   findBrowser,
   letterheadHeaderTemplate,
   pngDataUri,
@@ -212,6 +214,70 @@ test("buildSignedPdfHtml overlays stamp + signature above KS Ho / Senior Technic
     assert.ok(letterheadSrc.startsWith("data:image/png;base64,"));
     assert.doesNotMatch(html, /<table id="hrdftrtbl"/);
     assert.equal(html.match(/>KS Ho<\/p>/g).length, 1);
+  });
+});
+
+test("unsigned PDF preview keeps layout but omits stamp, signature, and Date signed", async () => {
+  await withTempMemoRoot(() => {
+    const made = makeDraft();
+    const docHtml = readDocHtml(made.file_path);
+    const { html, letterheadSrc } = buildUnsignedPdf(docHtml);
+    assert.match(html, /sm-sign-block-unsigned/);
+    assert.doesNotMatch(html, /class="sm-stamp"/);
+    assert.doesNotMatch(html, /class="sm-signature"/);
+    assert.doesNotMatch(html, /Date signed:/);
+    assert.match(html, />KS Ho<\/p>/);
+    assert.match(html, />Senior Technical Manager<\/p>/);
+    assert.ok(html.indexOf("Yours faithfully,") < html.indexOf("sm-sign-block-unsigned"));
+    assert.ok(letterheadSrc.startsWith("data:image/png;base64,"));
+    assert.doesNotMatch(html, /<table id="hrdftrtbl"/);
+    // Signed path still overlays when unsigned is not set.
+    const signed = buildSignedPdfHtml(docHtml, {
+      signatureDataUri: sigUrl(),
+      stampDataUri: pngDataUri(fs.readFileSync(STAMP_PNG)),
+      signedDate: "08/12/2026",
+    });
+    assert.match(signed, /class="sm-stamp"/);
+    assert.match(signed, /Date signed: 08\/12\/2026/);
+    // Clearer 840×807 stamp asset still sizes outer ink circle to 17 mm on A4.
+    assert.equal(STAMP_OUTER_DIAMETER_MM, 17);
+    assert.equal(STAMP_IMG_WIDTH_MM, 19);
+    assert.match(
+      signed,
+      new RegExp(`class="sm-stamp"[^>]*width:${STAMP_IMG_WIDTH_MM}mm;height:auto`)
+    );
+  });
+});
+
+test("GET preview-pdf serves unsigned PDF without Draft UI login", async () => {
+  await withTempMemoRoot(async () => {
+    const made = makeDraft();
+    const tok = folderToken(made.folder_name);
+    const real = deps.renderPdf;
+    let seenHtml = "";
+    deps.renderPdf = async (html, out) => {
+      seenHtml = html;
+      fs.writeFileSync(out, "%PDF-1.4 unsigned-preview");
+      return { pdfPath: out, bytes: 24 };
+    };
+    try {
+      await withServer2({ password: "pw" }, async (base) => {
+        const res = await fetch(`${base}/api/drafts/${tok}/preview-pdf`);
+        assert.equal(res.status, 200);
+        assert.match(res.headers.get("content-type") || "", /pdf/);
+        const body = Buffer.from(await res.arrayBuffer());
+        assert.ok(body.toString("latin1").startsWith("%PDF"));
+        assert.match(seenHtml, /sm-sign-block-unsigned/);
+        assert.doesNotMatch(seenHtml, /class="sm-stamp"/);
+        assert.doesNotMatch(seenHtml, /class="sm-signature"/);
+
+        const again = await previewPdfFile(made.folder_name);
+        assert.ok(fs.existsSync(again));
+        assert.equal(fs.readFileSync(again, "utf8"), "%PDF-1.4 unsigned-preview");
+      });
+    } finally {
+      deps.renderPdf = real;
+    }
   });
 });
 
@@ -531,6 +597,17 @@ test("token link views the memo without any login; other routes stay gated", asy
         assert.equal(d.approveAuth.required, true);
         assert.equal((await fetch(`${base}${d.preview.photoBlocks[0].images[0]}`)).status, 200);
         assert.equal((await fetch(`${base}/api/drafts/${tok}/doc-view`)).status, 200);
+        // preview-pdf needs the PDF renderer; stub so auth-bypass is still checked.
+        const real = deps.renderPdf;
+        deps.renderPdf = async (_h, out) => {
+          fs.writeFileSync(out, "%PDF-1.4 stub");
+          return { pdfPath: out };
+        };
+        try {
+          assert.equal((await fetch(`${base}/api/drafts/${tok}/preview-pdf`)).status, 200);
+        } finally {
+          deps.renderPdf = real;
+        }
 
         for (const p of ["/", "/api/drafts", "/api/defaults", "/styles.css", `/approve/${encodeURIComponent(made.folder_name)}`]) {
           const r = await fetch(`${base}${p}`, { redirect: "manual" });

@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { config } from "./config.js";
 import { createApproveOtp } from "./approve-otp.js";
@@ -15,7 +17,13 @@ import {
   parseSignedDate,
   signatureHasInk,
 } from "./signature.js";
-import { STAMP_PNG, buildSignedPdf, pngDataUri, renderPdf } from "./signoff-pdf.js";
+import {
+  STAMP_PNG,
+  buildSignedPdf,
+  buildUnsignedPdf,
+  pngDataUri,
+  renderPdf,
+} from "./signoff-pdf.js";
 import {
   SignoffError,
   approvalStatus,
@@ -210,6 +218,54 @@ export function signedPdfFile(folder) {
   return status.pdfPath;
 }
 
+const previewPdfCache = new Map();
+const previewPdfInFlight = new Map();
+
+function previewPdfCacheKey(docPath) {
+  const st = fs.statSync(docPath);
+  return `${docPath}|${st.mtimeMs}|${st.size}`;
+}
+
+function previewPdfOutPath(cacheKey) {
+  const hash = crypto.createHash("sha256").update(cacheKey).digest("hex").slice(0, 24);
+  const dir = path.join(os.tmpdir(), "sm-preview-pdf");
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(dir, `${hash}.pdf`);
+}
+
+/**
+ * Build (or reuse a cached) unsigned A4 PDF for the approval preview:
+ * same print layout as the signed deliverable, without stamp or signature.
+ */
+export async function previewPdfFile(folder) {
+  const r = resolveDraftFolder(folder);
+  const cacheKey = previewPdfCacheKey(r.docPath);
+  const hit = previewPdfCache.get(cacheKey);
+  if (hit && fs.existsSync(hit)) return hit;
+
+  const pending = previewPdfInFlight.get(cacheKey);
+  if (pending) return pending;
+
+  const job = (async () => {
+    const who = signer();
+    const docHtml = readDocHtml(r.docPath);
+    const { html, letterheadSrc } = buildUnsignedPdf(docHtml, {
+      signerName: who.name,
+      signerTitle: who.title,
+    });
+    const outPath = previewPdfOutPath(cacheKey);
+    await deps.renderPdf(html, outPath, { letterheadSrc });
+    previewPdfCache.clear();
+    previewPdfCache.set(cacheKey, outPath);
+    return outPath;
+  })().finally(() => {
+    previewPdfInFlight.delete(cacheKey);
+  });
+
+  previewPdfInFlight.set(cacheKey, job);
+  return job;
+}
+
 export { listDrafts };
 
 function sendError(res, err) {
@@ -371,6 +427,22 @@ export function mountSignoffRoutes(app, { staticDir, approveGate, creatorEmailSe
       res.sendFile(file, {
         headers: {
           "Content-Disposition": `inline; filename="${path.basename(file).replace(/"/g, "")}"`,
+        },
+      });
+    })
+  );
+
+  app.get(
+    "/api/drafts/:folder/preview-pdf",
+    wrap(async (req, res) => {
+      const file = await previewPdfFile(req.params.folder);
+      const r = resolveDraftFolder(req.params.folder);
+      const memo = path.basename(r.docFile, path.extname(r.docFile));
+      res.type("application/pdf");
+      res.set("Cache-Control", "private, max-age=60");
+      res.sendFile(file, {
+        headers: {
+          "Content-Disposition": `inline; filename="${memo}_preview_unsigned.pdf"`,
         },
       });
     })

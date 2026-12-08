@@ -159,34 +159,23 @@ function bindOtpSend() {
   });
 }
 
-function metaRow(label, value) {
-  return value ? `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>` : "";
-}
-
 function previewHtml(d) {
-  const p = d.preview;
-  if (!p) {
+  if (d.previewError && !d.preview) {
     return `<section class="card"><h2>Preview unavailable</h2>
       <p class="msg error">${esc(d.previewError || "Could not read the draft.")}</p></section>`;
   }
-  const photos = p.photoBlocks
-    .map(
-      (b) => `<figure class="photo">
-        <div class="imgs">${b.images.map((u) => `<img loading="lazy" src="${esc(u)}" alt="" />`).join("")}</div>
-        <figcaption>${esc(b.caption)}</figcaption></figure>`
-    )
-    .join("");
+  const pdfUrl = `${apiBase}/preview-pdf`;
   return `
-    <section class="card">
-      <p class="subject">${esc(p.subject || d.folder)}</p>
-      <dl class="meta">
-        ${metaRow("From", p.from)}${metaRow("To", p.to)}${metaRow("Date", p.date)}
-        ${metaRow("Company", p.company)}${metaRow("Our Ref.", p.ref)}${metaRow("Copy to", p.copyTo)}
-      </dl>
-      ${p.project ? `<p class="memo-ref">Project: ${esc(p.project)}</p>` : ""}
-    </section>
-    ${p.body.length ? `<section class="card body">${p.body.map((t) => `<p>${esc(t)}</p>`).join("")}</section>` : ""}
-    ${photos ? `<section class="card"><h2>Photos (${p.photoBlocks.length})</h2>${photos}</section>` : ""}`;
+    <section class="card pdf-preview">
+      <h2>Memo PDF (unsigned)</h2>
+      <p class="memo-ref">Ready-to-send layout without stamp or signature. After Approve, the signed PDF adds those.</p>
+      <iframe class="pdf-frame" title="Unsigned memo PDF" src="${esc(pdfUrl)}"></iframe>
+      <p class="msg">
+        <a class="link" href="${esc(pdfUrl)}" target="_blank" rel="noopener">Open unsigned PDF</a>
+        ·
+        <a class="link" href="${apiBase}/doc-view" target="_blank" rel="noopener">Full memo layout</a>
+      </p>
+    </section>`;
 }
 
 function statusCard(d) {
@@ -218,7 +207,6 @@ function statusCard(d) {
   return `<section class="card">
     <span class="badge ${esc(s.state)}">${esc(s.label)}</span>${guide}${readOnly}
     <p class="memo-ref">${esc(d.folder)}</p>${who}${note}${pdfLink}
-    <p class="msg"><a class="link" href="${apiBase}/doc-view" target="_blank" rel="noopener">Full memo layout</a></p>
   </section>`;
 }
 
