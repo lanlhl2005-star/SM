@@ -1522,7 +1522,9 @@ function setGuideOpen(open, opts = {}) {
     overlay.removeAttribute("hidden");
     openBtn.setAttribute("aria-expanded", "true");
     queueMicrotask(() => {
-      (closeBtn || $("memoGuide"))?.focus?.();
+      const target = closeBtn || $("memoGuide");
+      // Keep page scroll stable when the dialog takes focus.
+      target?.focus?.({ preventScroll: true });
     });
   } else {
     overlay.setAttribute("hidden", "");
@@ -1532,7 +1534,7 @@ function setGuideOpen(open, opts = {}) {
         guideReturnFocus instanceof HTMLElement && document.contains(guideReturnFocus)
           ? guideReturnFocus
           : openBtn;
-      queueMicrotask(() => back.focus?.());
+      queueMicrotask(() => back.focus?.({ preventScroll: true }));
     }
     guideReturnFocus = null;
   }

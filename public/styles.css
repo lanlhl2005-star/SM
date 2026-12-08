@@ -34,12 +34,13 @@ body {
 }
 
 .top {
-  --top-brand-size: 5.75rem; /* nearly fills header; only small vertical padding around */
+  /* Brand images set the header height; only a slim pad remains around them */
+  --top-brand-size: 7.25rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   gap: 0.75rem 1.5rem;
   align-items: center;
-  padding: 0.35rem 1.5rem;
+  padding: 0.25rem 1.5rem;
   padding-left: max(1.5rem, env(safe-area-inset-left));
   padding-right: max(1.5rem, env(safe-area-inset-right));
   border-bottom: 1px solid var(--line);
@@ -57,8 +58,6 @@ body {
   justify-content: center;
   gap: 0.75rem;
   flex-shrink: 0;
-  /* Match image height so padding on .top is the only unused vertical space */
-  min-height: var(--top-brand-size);
 }
 
 .top-brand-logo,
@@ -194,11 +193,11 @@ h1 {
   .top-meta { align-items: flex-start; max-width: none; }
   .path-meta { text-align: left; max-width: none; }
   .top {
-    --top-brand-size: 4.5rem;
+    --top-brand-size: 4.75rem;
     grid-template-columns: 1fr;
     justify-items: stretch;
     gap: 0.45rem;
-    padding: 0.3rem 0.85rem;
+    padding: 0.25rem 0.85rem;
     padding-left: max(0.85rem, env(safe-area-inset-left));
     padding-right: max(0.85rem, env(safe-area-inset-right));
   }
@@ -975,7 +974,6 @@ h2 {
 }
 
 .memo-guide-figure {
-  position: relative;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
@@ -983,7 +981,14 @@ h2 {
   max-height: min(58vh, 32rem);
 }
 
-.memo-guide-figure img {
+/* Grows with the sample image so % top/left on markers match the full page */
+.memo-guide-map {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.memo-guide-map img {
   display: block;
   width: 100%;
   height: auto;

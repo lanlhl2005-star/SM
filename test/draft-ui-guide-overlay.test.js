@@ -19,8 +19,11 @@ test("memo guide uses fixed overlay (not in-flow details accordion)", () => {
   assert.doesNotMatch(html, /<details[^>]*id="memoGuide"/);
 
   assert.match(css, /\.memo-guide-overlay\s*\{[^}]*position:\s*fixed/s);
+  assert.match(html, /class="memo-guide-map"/);
+  assert.match(css, /\.memo-guide-map\s*\{[^}]*position:\s*relative/s);
   assert.match(js, /function setGuideOpen\(/);
   assert.match(js, /function isGuideOpen\(/);
+  assert.match(js, /preventScroll:\s*true/);
   // Field focus/hover must not force the overlay open (typing stability).
   assert.doesNotMatch(js, /guide\.open\s*=\s*true/);
   assert.doesNotMatch(js, /syncGuideOpenForViewport/);

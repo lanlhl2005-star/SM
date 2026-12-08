@@ -73,25 +73,28 @@
         <div class="memo-guide-body">
           <div class="memo-guide-stage">
             <div class="memo-guide-figure" id="memoGuideFigure">
-              <img
-                src="/guide/sm-sample-annotated.jpg"
-                width="909"
-                height="1295"
-                alt="Sample Site Memo showing letterhead, meta fields, project, subject, body, photo blocks, and sign-off"
-              />
-              <!-- Positions are % of the composite sample (header screenshot + photos/sign-off). -->
-              <button type="button" class="guide-marker" style="left:3%;top:5%" data-guide="1" title="Letterhead / header">1</button>
-              <button type="button" class="guide-marker" style="left:3%;top:18%" data-guide="2" title="From">2</button>
-              <button type="button" class="guide-marker" style="left:52%;top:18%" data-guide="3" title="To">3</button>
-              <button type="button" class="guide-marker" style="left:3%;top:24%" data-guide="4" title="Date">4</button>
-              <button type="button" class="guide-marker" style="left:52%;top:24%" data-guide="5" title="Company">5</button>
-              <button type="button" class="guide-marker" style="left:3%;top:30%" data-guide="6" title="Our Ref.">6</button>
-              <button type="button" class="guide-marker" style="left:52%;top:30%" data-guide="7" title="Copy to">7</button>
-              <button type="button" class="guide-marker" style="left:3%;top:37%" data-guide="8" title="Project">8</button>
-              <button type="button" class="guide-marker" style="left:3%;top:44%" data-guide="9" title="Subject">9</button>
-              <button type="button" class="guide-marker" style="left:3%;top:50%" data-guide="10" title="Body intro &amp; bullets">10</button>
-              <button type="button" class="guide-marker" style="left:3%;top:68%" data-guide="11" title="Photo block + caption">11</button>
-              <button type="button" class="guide-marker" style="left:3%;top:90%" data-guide="12" title="Sign-off">12</button>
+              <!-- Map is image-sized so % marker positions track the full sample, not the scroll viewport -->
+              <div class="memo-guide-map">
+                <img
+                  src="/guide/sm-sample-annotated.jpg"
+                  width="909"
+                  height="1295"
+                  alt="Sample Site Memo showing letterhead, meta fields, project, subject, body, photo blocks, and sign-off"
+                />
+                <!-- Positions are % of the composite sample (header screenshot + photos/sign-off). -->
+                <button type="button" class="guide-marker" style="left:3%;top:5%" data-guide="1" title="Letterhead / header">1</button>
+                <button type="button" class="guide-marker" style="left:3%;top:18%" data-guide="2" title="From">2</button>
+                <button type="button" class="guide-marker" style="left:52%;top:18%" data-guide="3" title="To">3</button>
+                <button type="button" class="guide-marker" style="left:3%;top:24%" data-guide="4" title="Date">4</button>
+                <button type="button" class="guide-marker" style="left:52%;top:24%" data-guide="5" title="Company">5</button>
+                <button type="button" class="guide-marker" style="left:3%;top:30%" data-guide="6" title="Our Ref.">6</button>
+                <button type="button" class="guide-marker" style="left:52%;top:30%" data-guide="7" title="Copy to">7</button>
+                <button type="button" class="guide-marker" style="left:3%;top:37%" data-guide="8" title="Project">8</button>
+                <button type="button" class="guide-marker" style="left:3%;top:44%" data-guide="9" title="Subject">9</button>
+                <button type="button" class="guide-marker" style="left:3%;top:50%" data-guide="10" title="Body intro &amp; bullets">10</button>
+                <button type="button" class="guide-marker" style="left:3%;top:68%" data-guide="11" title="Photo block + caption">11</button>
+                <button type="button" class="guide-marker" style="left:3%;top:90%" data-guide="12" title="Sign-off">12</button>
+              </div>
             </div>
             <ol class="memo-guide-legend">
               <li data-guide="1"><b>1 · Letterhead</b> — Word template header (company mark shown in the app header above; full letterhead still in the .doc)</li>
