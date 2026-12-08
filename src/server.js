@@ -332,6 +332,10 @@ function printApproveBanner(approveGate) {
         "  approve action: OTP preferred over APPROVE_UI_PASSWORD / DRAFT_UI_PASSWORD when SMTP is configured"
       );
     }
+  } else if (approveGate.mode === "otp_required") {
+    console.warn(
+      "  approve action: REFUSED — OTP required (NODE_ENV=production or REQUIRE_APPROVE_OTP=1) but SMTP_*/APPROVE_OTP_EMAIL missing"
+    );
   } else if (approveGate.source === "approve") {
     console.log(
       "  approve action: APPROVE_UI_PASSWORD required (Draft UI password cannot approve; set SMTP + APPROVE_OTP_EMAIL for email OTP)"
@@ -368,7 +372,7 @@ function printStartupBanner(draftUiAuth, approveGate) {
       `  auth: ON (login required; password length ${draftUiAuth.passwordLength})`
     );
     console.log(
-      "  auth: session cookie sm_draft_auth_v2 — old cookies ignored; use /logout or ?logout=1"
+      `  auth: session cookie sm_draft_auth_v2 — Max-Age ${draftUiAuth.sessionTtlSec}s (override DRAFT_UI_SESSION_TTL_SEC); /logout or ?logout=1`
     );
   } else {
     console.log(

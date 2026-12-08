@@ -10,6 +10,11 @@ export const AUTH_STATUS_PATH = "/api/auth-status";
 /** HMAC salt version — changing this invalidates every prior session token. */
 const SESSION_HMAC_SALT = "site-memo-draft-ui-v2";
 
+/** Default session cookie Max-Age (12 hours). Override with DRAFT_UI_SESSION_TTL_SEC. */
+export const DEFAULT_SESSION_TTL_SEC = 12 * 60 * 60;
+const LOGIN_FAIL_LIMIT = 8;
+const LOGIN_FAIL_WINDOW_MS = 10 * 60 * 1000;
+
 /**
  * Password for Draft UI gate. Prefer DRAFT_UI_PASSWORD; UI_PASSWORD is an alias.
  * Blank/whitespace DRAFT_UI_PASSWORD falls through to UI_PASSWORD (so an empty
@@ -28,6 +33,20 @@ export function resolveDraftUiPassword(env = process.env) {
     return String(alias).trim();
   }
   return "";
+}
+
+/**
+ * Session cookie Max-Age in seconds. Default 12h (was 7d).
+ * Env: DRAFT_UI_SESSION_TTL_SEC (min 300 / 5 min, max 7 days).
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {number}
+ */
+export function resolveSessionTtlSec(env = process.env) {
+  const raw = Number(env.DRAFT_UI_SESSION_TTL_SEC);
+  if (Number.isFinite(raw) && raw > 0) {
+    return Math.min(7 * 24 * 60 * 60, Math.max(300, Math.floor(raw)));
+  }
+  return DEFAULT_SESSION_TTL_SEC;
 }
 
 /**
@@ -108,20 +127,49 @@ const FAIL_LIMIT = 8;
 const FAIL_WINDOW_MS = 10 * 60 * 1000;
 
 /**
+ * When true, Approve / Request changes refuse unless email OTP is configured
+ * (no open-dev and no password-only fallback).
+ * Triggers on REQUIRE_APPROVE_OTP=1/true, or NODE_ENV=production (unless
+ * ALLOW_OPEN_APPROVE=1 for emergency local recovery).
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {boolean}
+ */
+export function requireApproveOtpInEnv(env = process.env) {
+  const forced = String(env.REQUIRE_APPROVE_OTP || "")
+    .trim()
+    .toLowerCase();
+  if (forced === "1" || forced === "true" || forced === "yes") return true;
+  if (forced === "0" || forced === "false" || forced === "no") return false;
+  const allowOpen = String(env.ALLOW_OPEN_APPROVE || "")
+    .trim()
+    .toLowerCase();
+  if (allowOpen === "1" || allowOpen === "true" || allowOpen === "yes") {
+    return false;
+  }
+  return String(env.NODE_ENV || "").trim().toLowerCase() === "production";
+}
+
+/**
  * Guard for Approve / Request changes.
  * Prefer email OTP when `opts.otp` is configured (SMTP + APPROVE_OTP_EMAIL);
  * otherwise the approve password (`approvePassword` / `X-Approve-Password`).
+ * In production / REQUIRE_APPROVE_OTP, missing OTP fails closed (503).
  * A Draft UI session cookie alone never satisfies either path.
  *
  * @param {{
  *   approvePassword?: string,
  *   draftPassword?: string,
  *   now?: () => number,
+ *   requireOtp?: boolean,
  *   otp?: { configured: boolean, authInfo: () => object, consumeCode: Function } | null,
  * }} [opts]
  */
 export function createApproveGate(opts = {}) {
   const otp = opts.otp && opts.otp.configured ? opts.otp : null;
+  const requireOtp =
+    opts.requireOtp !== undefined
+      ? Boolean(opts.requireOtp)
+      : requireApproveOtpInEnv();
   const { secret, source: passwordSource } = resolveApproveActionPassword(opts);
   const now = opts.now || Date.now;
   /** @type {Map<string, { count: number, resetAt: number }>} */
@@ -130,6 +178,27 @@ export function createApproveGate(opts = {}) {
   /** @param {import("express").Request} req */
   function clientKey(req) {
     return String(req.ip || req.socket?.remoteAddress || "unknown");
+  }
+
+  if (!otp && requireOtp) {
+    /** @type {import("express").RequestHandler} */
+    function refused(req, res, _next) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(503).json({
+        error:
+          "Email OTP is required in production (set SMTP_* and APPROVE_OTP_EMAIL in .env)",
+        code: "APPROVE_OTP_NOT_CONFIGURED",
+      });
+    }
+    return {
+      required: true,
+      mode: "otp_required",
+      source: "otp_required",
+      otpEmailHint: "",
+      otp: null,
+      requireOtp: true,
+      middleware: refused,
+    };
   }
 
   if (otp) {
@@ -159,6 +228,7 @@ export function createApproveGate(opts = {}) {
       source: "otp",
       otpEmailHint: info.otpEmailHint || "",
       otp,
+      requireOtp,
       middleware: otpMiddleware,
     };
   }
@@ -207,6 +277,7 @@ export function createApproveGate(opts = {}) {
     source: passwordSource,
     otpEmailHint: "",
     otp: null,
+    requireOtp,
     middleware,
   };
 }
@@ -248,16 +319,20 @@ export function parseCookies(req) {
 
 /**
  * @param {string} token
- * @param {{ secure?: boolean, name?: string }} [opts]
+ * @param {{ secure?: boolean, name?: string, maxAgeSec?: number }} [opts]
  * @returns {string}
  */
 export function buildAuthSetCookie(token, opts = {}) {
+  const maxAge = Math.max(
+    300,
+    Number(opts.maxAgeSec) || resolveSessionTtlSec()
+  );
   const parts = [
     `${opts.name || COOKIE_NAME}=${encodeURIComponent(token)}`,
     "Path=/",
     "HttpOnly",
     "SameSite=Lax",
-    "Max-Age=604800",
+    `Max-Age=${Math.floor(maxAge)}`,
   ];
   if (opts.secure) parts.push("Secure");
   return parts.join("; ");
@@ -442,11 +517,19 @@ export function requestWantsLogout(req) {
  *   the token-link view of one memo (approve/preview page + its data) and the
  *   Approve / Request changes POSTs, which are guarded by createApproveGate.
  * - No Draft password → no-op middleware (open local access).
+ * - POST /login is IP rate-limited like approve password (8 fails / 10 min).
  *
- * @param {{ password?: string }} [opts]
+ * @param {{
+ *   password?: string,
+ *   sessionTtlSec?: number,
+ *   now?: () => number,
+ *   loginFailLimit?: number,
+ *   loginFailWindowMs?: number,
+ * }} [opts]
  * @returns {{
  *   enabled: boolean,
  *   passwordLength: number,
+ *   sessionTtlSec: number,
  *   middleware: import("express").RequestHandler,
  *   mountLoginRoutes: (app: import("express").Express) => void
  * }}
@@ -455,11 +538,25 @@ export function createDraftUiAuth(opts = {}) {
   const password = String(opts.password ?? resolveDraftUiPassword()).trim();
   const passwordLength = password.length;
   const draftEnabled = Boolean(password);
+  const sessionTtlSec =
+    opts.sessionTtlSec !== undefined
+      ? Math.max(300, Math.floor(Number(opts.sessionTtlSec) || DEFAULT_SESSION_TTL_SEC))
+      : resolveSessionTtlSec();
+  const now = opts.now || Date.now;
+  const failLimit = Math.max(
+    1,
+    Number(opts.loginFailLimit) || LOGIN_FAIL_LIMIT
+  );
+  const failWindowMs = Math.max(
+    60_000,
+    Number(opts.loginFailWindowMs) || LOGIN_FAIL_WINDOW_MS
+  );
 
   if (!draftEnabled) {
     return {
       enabled: false,
       passwordLength: 0,
+      sessionTtlSec,
       middleware(_req, _res, next) {
         next();
       },
@@ -479,6 +576,13 @@ export function createDraftUiAuth(opts = {}) {
   }
 
   const expectedToken = sessionTokenForPassword(password);
+  /** @type {Map<string, { count: number, resetAt: number }>} */
+  const loginFails = new Map();
+
+  /** @param {import("express").Request} req */
+  function clientKey(req) {
+    return String(req.ip || req.socket?.remoteAddress || "unknown");
+  }
 
   /** @param {import("express").Request} req */
   function hasDraftSession(req) {
@@ -566,12 +670,38 @@ export function createDraftUiAuth(opts = {}) {
       const submitted = String(body.password ?? "").trim();
       const next = safeNextPath(body.next ?? req.query?.next);
       const secure = requestLooksHttps(req);
+      const key = clientKey(req);
+      const t = now();
+      const rec = loginFails.get(key);
+      if (rec && rec.resetAt <= t) loginFails.delete(key);
+      const cur = loginFails.get(key);
+      if (cur && cur.count >= failLimit) {
+        return res
+          .type("html")
+          .status(429)
+          .send(
+            loginPageHtml(
+              "Too many wrong passwords. Try again in a few minutes.",
+              next
+            )
+          );
+      }
 
-      if (submitted === password) {
-        res.setHeader("Set-Cookie", buildAuthSetCookie(expectedToken, { secure }));
+      if (
+        submitted &&
+        crypto.timingSafeEqual(sha256(submitted), sha256(password))
+      ) {
+        loginFails.delete(key);
+        res.setHeader(
+          "Set-Cookie",
+          buildAuthSetCookie(expectedToken, { secure, maxAgeSec: sessionTtlSec })
+        );
         return res.redirect(302, next);
       }
 
+      const nextRec = cur || { count: 0, resetAt: t + failWindowMs };
+      nextRec.count += 1;
+      loginFails.set(key, nextRec);
       res
         .type("html")
         .status(401)
@@ -602,6 +732,7 @@ export function createDraftUiAuth(opts = {}) {
   return {
     enabled: draftEnabled,
     passwordLength,
+    sessionTtlSec,
     middleware,
     mountLoginRoutes,
   };

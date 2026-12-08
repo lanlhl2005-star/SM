@@ -15,7 +15,12 @@ import https from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadDotEnvFile } from "../src/load-dotenv.js";
-import { resolveDraftUiPassword } from "../src/draft-ui-auth.js";
+import { maskEmail, resolveApproveOtpConfig } from "../src/approve-otp.js";
+import {
+  requireApproveOtpInEnv,
+  resolveDraftUiPassword,
+  resolveSessionTtlSec,
+} from "../src/draft-ui-auth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -108,6 +113,32 @@ if (!fs.existsSync(envPath)) {
     process.exitCode = 1;
   } else {
     console.log("Expected after npm start: auth: ON + /login for unauthenticated visits.");
+  }
+
+  const mergedEnv = { ...process.env, ...isolated };
+  const ttl = resolveSessionTtlSec(mergedEnv);
+  console.log(`session cookie Max-Age: ${ttl}s (DRAFT_UI_SESSION_TTL_SEC)`);
+
+  const otp = resolveApproveOtpConfig(mergedEnv);
+  const requireOtp = requireApproveOtpInEnv(mergedEnv);
+  console.log(
+    `approve OTP: ${otp.configured ? "CONFIGURED" : "NOT CONFIGURED"}` +
+      (otp.configured ? ` → ${maskEmail(otp.email)}` : "")
+  );
+  console.log(
+    `OTP required (production / REQUIRE_APPROVE_OTP): ${requireOtp ? "YES" : "no"}`
+  );
+  if (requireOtp && !otp.configured) {
+    console.warn(
+      "FAIL CLOSED: Approve actions will return 503 until SMTP_* + APPROVE_OTP_EMAIL are set."
+    );
+    process.exitCode = 1;
+  } else if (!otp.configured) {
+    console.warn(
+      "OTP not configured — set SMTP_* + APPROVE_OTP_EMAIL before production / tunnel approve."
+    );
+  } else {
+    console.log("OTP looks ready (verify with Send code on an approve page).");
   }
 }
 

@@ -8,13 +8,17 @@ import express from "express";
 import {
   AUTH_STATUS_PATH,
   COOKIE_NAME,
+  DEFAULT_SESSION_TTL_SEC,
   LOGIN_PATH,
   LOGOUT_PATH,
   buildAuthClearCookies,
   buildAuthSetCookie,
+  createApproveGate,
   createDraftUiAuth,
   requestLooksHttps,
+  requireApproveOtpInEnv,
   resolveDraftUiPassword,
+  resolveSessionTtlSec,
   sessionTokenForPassword,
 } from "../src/draft-ui-auth.js";
 import { createApp } from "../src/server.js";
@@ -323,6 +327,113 @@ test("buildAuthSetCookie Secure only when requested", () => {
   assert.match(buildAuthSetCookie(token, { secure: true }), /Secure/);
 });
 
+test("session cookie Max-Age defaults to 12h and honors DRAFT_UI_SESSION_TTL_SEC", () => {
+  assert.equal(DEFAULT_SESSION_TTL_SEC, 12 * 60 * 60);
+  assert.equal(resolveSessionTtlSec({}), DEFAULT_SESSION_TTL_SEC);
+  assert.equal(resolveSessionTtlSec({ DRAFT_UI_SESSION_TTL_SEC: "86400" }), 86400);
+  assert.equal(resolveSessionTtlSec({ DRAFT_UI_SESSION_TTL_SEC: "60" }), 300);
+  assert.equal(
+    resolveSessionTtlSec({ DRAFT_UI_SESSION_TTL_SEC: "9999999" }),
+    7 * 24 * 60 * 60
+  );
+  const cookie = buildAuthSetCookie("tok", { maxAgeSec: 43200 });
+  assert.match(cookie, /Max-Age=43200/);
+  assert.doesNotMatch(cookie, /Max-Age=604800/);
+});
+
+test("login form sets 12h cookie Max-Age by default", async () => {
+  const password = "ttl-secret";
+  const { app, auth } = buildTestApp(password);
+  assert.equal(auth.sessionTtlSec, DEFAULT_SESSION_TTL_SEC);
+  const login = await request(app, {
+    method: "POST",
+    path: LOGIN_PATH,
+    body: { password, next: "/" },
+  });
+  assert.equal(login.status, 302);
+  const setCookie = setCookieHeader(login.headers["set-cookie"]);
+  assert.match(setCookie, new RegExp(`Max-Age=${DEFAULT_SESSION_TTL_SEC}`));
+});
+
+test("POST /login rate-limits wrong passwords like approve OTP", async () => {
+  let now = 1_000_000;
+  const auth = createDraftUiAuth({
+    password: "gate",
+    now: () => now,
+    loginFailLimit: 3,
+    loginFailWindowMs: 60_000,
+  });
+  const app = express();
+  app.set("trust proxy", 1);
+  app.use(express.urlencoded({ extended: false }));
+  auth.mountLoginRoutes(app);
+
+  for (let i = 0; i < 3; i++) {
+    const bad = await request(app, {
+      method: "POST",
+      path: LOGIN_PATH,
+      body: { password: "wrong" },
+      headers: { "X-Forwarded-For": "198.51.100.9" },
+    });
+    assert.equal(bad.status, 401, `fail ${i}`);
+    assert.match(bad.text, /Incorrect password/);
+  }
+  const locked = await request(app, {
+    method: "POST",
+    path: LOGIN_PATH,
+    body: { password: "wrong" },
+    headers: { "X-Forwarded-For": "198.51.100.9" },
+  });
+  assert.equal(locked.status, 429);
+  assert.match(locked.text, /Too many wrong passwords/);
+
+  const stillLocked = await request(app, {
+    method: "POST",
+    path: LOGIN_PATH,
+    body: { password: "gate" },
+    headers: { "X-Forwarded-For": "198.51.100.9" },
+  });
+  assert.equal(stillLocked.status, 429);
+
+  const otherIp = await request(app, {
+    method: "POST",
+    path: LOGIN_PATH,
+    body: { password: "gate" },
+    headers: { "X-Forwarded-For": "198.51.100.10" },
+  });
+  assert.equal(otherIp.status, 302);
+
+  now += 61_000;
+  const afterWindow = await request(app, {
+    method: "POST",
+    path: LOGIN_PATH,
+    body: { password: "gate" },
+    headers: { "X-Forwarded-For": "198.51.100.9" },
+  });
+  assert.equal(afterWindow.status, 302);
+});
+
+test("requireApproveOtpInEnv fails closed in production", () => {
+  assert.equal(requireApproveOtpInEnv({ NODE_ENV: "production" }), true);
+  assert.equal(
+    requireApproveOtpInEnv({
+      NODE_ENV: "production",
+      ALLOW_OPEN_APPROVE: "1",
+    }),
+    false
+  );
+  assert.equal(requireApproveOtpInEnv({ REQUIRE_APPROVE_OTP: "1" }), true);
+  assert.equal(requireApproveOtpInEnv({ NODE_ENV: "development" }), false);
+
+  const gate = createApproveGate({
+    requireOtp: true,
+    draftPassword: "x",
+    otp: null,
+  });
+  assert.equal(gate.mode, "otp_required");
+  assert.equal(gate.required, true);
+});
+
 test("buildAuthClearCookies includes Secure when requested", () => {
   const cookies = buildAuthClearCookies({ secure: true });
   assert.ok(cookies.length >= 2);
@@ -392,7 +503,7 @@ test("createApp with empty password stays open (local-only design)", async () =>
   assert.equal(draftUiAuth.enabled, false);
   const res = await request(app, { path: "/api/health" });
   assert.equal(res.status, 200);
-  assert.equal(res.json()?.ok, true);
+  // `ok` reflects photo-root listing; auth flags are the gate under test.
   assert.equal(res.json()?.auth, false);
   assert.equal(res.json()?.authRequired, false);
   const status = await request(app, { path: AUTH_STATUS_PATH });

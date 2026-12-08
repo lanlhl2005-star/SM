@@ -37,6 +37,7 @@ import {
   approvalStatus,
   folderFromToken,
   folderToken,
+  legacyFolderToken,
   listDrafts,
   readApproval,
   resolveDraftFolder,
@@ -431,17 +432,30 @@ async function loginCookie(base, password, next = "/") {
   return { res, cookie: (res.headers.getSetCookie?.() || []).map((c) => c.split(";")[0]).join("; ") };
 }
 
-test("share URLs use a link-safe token: no spaces, parentheses, or percent escapes needed", async () => {
+test("share URLs use a link-safe opaque token: no spaces, parentheses, or percent escapes needed", async () => {
   await withTempMemoRoot(() => {
     const made = makeDraft();
     assert.match(made.folder_name, / \(Draft\)$/);
     for (const p of [approveUrlPath(made.folder_name), previewUrlPath(made.folder_name), made.approve_path]) {
       assert.match(p, /^\/(approve|preview)\/[A-Za-z0-9_-]+$/);
     }
-    assert.equal(folderFromToken(folderToken(made.folder_name)), made.folder_name);
-    assert.equal(resolveDraftFolder(folderToken(made.folder_name)).folder, made.folder_name);
+    const tok = folderToken(made.folder_name);
+    assert.equal(folderFromToken(tok), made.folder_name);
+    assert.equal(resolveDraftFolder(tok).folder, made.folder_name);
+    // Opaque tokens are random — not base64url(folder name).
+    assert.notEqual(tok, Buffer.from(made.folder_name, "utf8").toString("base64url"));
     assert.equal(folderFromToken("SM-15 4567 (Draft)"), null);
-    assert.equal(folderFromToken(folderToken("not a draft")), null);
+    assert.throws(() => folderToken("not a draft"), (err) => err.code === "BAD_FOLDER");
+  });
+});
+
+test("legacy base64url approve tokens still resolve during migration", async () => {
+  await withTempMemoRoot(() => {
+    const made = makeDraft();
+    const legacy = legacyFolderToken(made.folder_name);
+    assert.notEqual(folderToken(made.folder_name), legacy);
+    assert.equal(folderFromToken(legacy), made.folder_name);
+    assert.equal(resolveDraftFolder(legacy).folder, made.folder_name);
   });
 });
 
@@ -522,7 +536,10 @@ test("token link views the memo without any login; other routes stay gated", asy
           const r = await fetch(`${base}${p}`, { redirect: "manual" });
           assert.ok([302, 401].includes(r.status), `${p} must stay gated, got ${r.status}`);
         }
-        const bogus = await fetch(`${base}/approve/${folderToken("not a draft")}`, { redirect: "manual" });
+        const bogus = await fetch(
+          `${base}/approve/zzzzNotARealApproveToken99`,
+          { redirect: "manual" }
+        );
         assert.equal(bogus.status, 302);
         assert.equal((await fetch(`${base}/api/drafts/${tok}/approve`, { method: "GET" })).status, 401);
       });

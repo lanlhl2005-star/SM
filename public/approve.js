@@ -55,6 +55,9 @@ function authField(d) {
       </label>
     </div>`;
   }
+  if (mode === "otp_required") {
+    return `<p class="msg error" id="otpRequiredBlock" role="alert">Email OTP is required but not configured on the server (set SMTP_* and APPROVE_OTP_EMAIL, then restart). Approve / Request changes are blocked.</p>`;
+  }
   if (mode === "password") {
     return `<label class="field">Approve password (needed to approve or request changes)
       <input id="approvePw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" />
@@ -64,6 +67,12 @@ function authField(d) {
 }
 
 function readApproveAuth(msg) {
+  if (document.getElementById("otpRequiredBlock")) {
+    msg.textContent =
+      "Email OTP is required but not configured on the server. Approve / Request changes are blocked.";
+    msg.className = "msg error";
+    return { ok: false, approveOtp: "", approvePassword: "" };
+  }
   const otpEl = document.getElementById("approveOtp");
   if (otpEl) {
     const value = otpEl.value.trim();

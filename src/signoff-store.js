@@ -23,19 +23,134 @@ export function signedPdfPathFor(docPath) {
 }
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{8,}$/;
+/** Opaque approve/preview link tokens (random). Persisted under Site Memo root. */
+export const APPROVE_TOKEN_INDEX = ".approve-link-tokens.json";
+const OPAQUE_TOKEN_BYTES = 24;
 
 /**
- * Link-safe id for a Draft folder: base64url of the folder name. Only [A-Za-z0-9_-],
- * so WhatsApp never sees spaces/parentheses and cannot cut the link short.
+ * Legacy deterministic token (base64url of folder name). Kept only so old
+ * shared links still resolve during migration.
  */
-export function folderToken(folderName) {
+export function legacyFolderToken(folderName) {
   return Buffer.from(String(folderName), "utf8").toString("base64url");
 }
 
+function tokenIndexPath() {
+  return path.join(config.siteMemoRoot, APPROVE_TOKEN_INDEX);
+}
+
+/** @returns {{ byToken: Record<string, string>, byFolder: Record<string, string> }} */
+function readTokenIndex() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(tokenIndexPath(), "utf8"));
+    return {
+      byToken:
+        raw && typeof raw.byToken === "object" && raw.byToken ? raw.byToken : {},
+      byFolder:
+        raw && typeof raw.byFolder === "object" && raw.byFolder
+          ? raw.byFolder
+          : {},
+    };
+  } catch {
+    return { byToken: {}, byFolder: {} };
+  }
+}
+
+/** @param {{ byToken: Record<string, string>, byFolder: Record<string, string> }} idx */
+function writeTokenIndex(idx) {
+  const out = tokenIndexPath();
+  const tmp = `${out}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(idx, null, 2)}\n`, "utf8");
+  fs.renameSync(tmp, out);
+}
+
+function draftFolderExists(name) {
+  if (!name || !/\(Draft\)$/i.test(name) || /[/\\\0]/.test(name)) return false;
+  try {
+    return fs.statSync(path.join(config.siteMemoRoot, name)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Link-safe id for a Draft folder. New links use an unguessable random token
+ * persisted in `.approve-link-tokens.json` under the Site Memo root. Only
+ * [A-Za-z0-9_-], so WhatsApp never sees spaces/parentheses.
+ */
+export function folderToken(folderName) {
+  const name = String(folderName || "").trim();
+  if (!name || !/\(Draft\)$/i.test(name) || /[/\\\0]/.test(name)) {
+    throw new SignoffError("Not a Draft folder", 400, "BAD_FOLDER");
+  }
+  const idx = readTokenIndex();
+  const existing = idx.byFolder[name];
+  if (existing && TOKEN_RE.test(existing) && idx.byToken[existing] === name) {
+    return existing;
+  }
+  let token;
+  do {
+    token = crypto.randomBytes(OPAQUE_TOKEN_BYTES).toString("base64url");
+  } while (idx.byToken[token] || token === legacyFolderToken(name));
+  if (existing) delete idx.byToken[existing];
+  idx.byFolder[name] = token;
+  idx.byToken[token] = name;
+  writeTokenIndex(idx);
+  return token;
+}
+
+/**
+ * Resolve an approve/preview token to a Draft folder name.
+ * Prefers the opaque index; falls back to legacy base64url(folder) so old
+ * shared links keep working until the memo is Submitted.
+ */
 export function folderFromToken(token) {
-  if (!TOKEN_RE.test(String(token ?? ""))) return null;
-  const name = Buffer.from(String(token), "base64url").toString("utf8");
-  return /\(Draft\)$/i.test(name) && !name.includes("\uFFFD") ? name : null;
+  const tok = String(token ?? "");
+  if (!TOKEN_RE.test(tok)) return null;
+
+  const idx = readTokenIndex();
+  const mapped = idx.byToken[tok];
+  if (
+    mapped &&
+    /\(Draft\)$/i.test(mapped) &&
+    !mapped.includes("\uFFFD") &&
+    draftFolderExists(mapped)
+  ) {
+    return mapped;
+  }
+
+  // Legacy: base64url of the folder name (pre-opaque-token links).
+  try {
+    const name = Buffer.from(tok, "base64url").toString("utf8");
+    if (
+      /\(Draft\)$/i.test(name) &&
+      !name.includes("\uFFFD") &&
+      !/[/\\\0]/.test(name) &&
+      draftFolderExists(name)
+    ) {
+      return name;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+/** Drop a folder's opaque token after rename to (Submitted). */
+export function revokeFolderToken(folderName, tokenHint = "") {
+  const name = String(folderName || "").trim();
+  const idx = readTokenIndex();
+  let changed = false;
+  const tok = idx.byFolder[name] || String(tokenHint || "").trim();
+  if (name && idx.byFolder[name]) {
+    delete idx.byFolder[name];
+    changed = true;
+  }
+  if (tok && idx.byToken[tok]) {
+    delete idx.byToken[tok];
+    changed = true;
+  }
+  if (changed) writeTokenIndex(idx);
 }
 
 /** Accepts a raw/decoded folder name or a folderToken(). */
@@ -191,8 +306,7 @@ export function toSubmittedFolderName(folderName) {
 /**
  * Rename an existing `(Draft)` memo folder to `(Submitted)` after send-out.
  * Does not email, WhatsApp, or create files — folder rename only.
- * Approve/preview tokens are base64url of the folder name, so old links stop
- * resolving after this rename.
+ * Opaque (and legacy) approve/preview tokens stop resolving after this rename.
  *
  * @param {string} folderRef folder name or Draft folderToken
  * @returns {{
@@ -212,6 +326,7 @@ export function markDraftSubmitted(folderRef) {
   }
 
   const r = resolveDraftFolder(folderRef);
+  const previousToken = folderToken(r.folder);
   const newName = toSubmittedFolderName(r.folder);
   const newDir = path.join(config.siteMemoRoot, newName);
 
@@ -224,6 +339,7 @@ export function markDraftSubmitted(folderRef) {
   }
 
   fs.renameSync(r.dir, newDir);
+  revokeFolderToken(r.folder, previousToken);
 
   const newDocPath = path.join(newDir, r.docFile);
   const record = readApproval(newDocPath);
@@ -240,7 +356,7 @@ export function markDraftSubmitted(folderRef) {
     folder_name: newName,
     folder_path: newDir,
     previous_folder_name: r.folder,
-    previous_token: folderToken(r.folder),
+    previous_token: previousToken,
     status: "Submitted",
     token_note:
       "Approve/preview links used the Draft folder token; they no longer resolve after rename to (Submitted).",
