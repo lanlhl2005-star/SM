@@ -345,8 +345,21 @@ export function mountSignoffRoutes(app, { staticDir, approveGate, creatorEmailSe
   app.post(
     "/api/drafts/:folder/request-changes",
     gate.middleware,
-    wrap((req, res) => {
-      res.json(requestChanges(req.params.folder, req.body || {}));
+    wrap(async (req, res) => {
+      const body = req.body || {};
+      const result = requestChanges(req.params.folder, body);
+      if (creatorEmailSender) {
+        const r = resolveDraftFolder(req.params.folder);
+        const sidecar = readDraftInput(r.docPath);
+        const memoNumber = memoNumberFromDraft(r.folder, r.docFile);
+        const warn = await creatorEmailSender.sendChangesRequestedToCreator({
+          to: sidecar?.creatorEmail || "",
+          memoNumber,
+          note: body.note,
+        });
+        if (warn) result.emailWarning = warn;
+      }
+      res.json(result);
     })
   );
 
