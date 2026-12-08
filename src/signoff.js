@@ -1,6 +1,4 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { config } from "./config.js";
 import { createApproveOtp } from "./approve-otp.js";
@@ -34,6 +32,7 @@ import {
   resolveDraftFolder,
   sha256File,
   signedPdfPathFor,
+  unsignedPdfPathFor,
   writeApproval,
 } from "./signoff-store.js";
 
@@ -218,51 +217,69 @@ export function signedPdfFile(folder) {
   return status.pdfPath;
 }
 
-const previewPdfCache = new Map();
-const previewPdfInFlight = new Map();
+/** In-flight unsigned PDF builds keyed by draft `.doc` path (dedupe concurrent requests). */
+const unsignedPdfInFlight = new Map();
 
-function previewPdfCacheKey(docPath) {
-  const st = fs.statSync(docPath);
-  return `${docPath}|${st.mtimeMs}|${st.size}`;
+/**
+ * Path of the persisted unsigned preview PDF beside the draft `.doc`.
+ * @param {string} folder
+ */
+export function unsignedPdfFile(folder) {
+  const r = resolveDraftFolder(folder);
+  return unsignedPdfPathFor(r.docPath);
 }
 
-function previewPdfOutPath(cacheKey) {
-  const hash = crypto.createHash("sha256").update(cacheKey).digest("hex").slice(0, 24);
-  const dir = path.join(os.tmpdir(), "sm-preview-pdf");
-  fs.mkdirSync(dir, { recursive: true });
-  return path.join(dir, `${hash}.pdf`);
+/** Sidecar next to the unsigned PDF: sha256 of the `.doc` it was rendered from. */
+function unsignedPdfSrcShaPath(pdfPath) {
+  return `${pdfPath}.srcsha`;
+}
+
+function unsignedPdfIsFresh(docPath, pdfPath) {
+  if (!fs.existsSync(pdfPath)) return false;
+  try {
+    if (fs.statSync(pdfPath).size <= 0) return false;
+    const recorded = fs.readFileSync(unsignedPdfSrcShaPath(pdfPath), "utf8").trim();
+    return Boolean(recorded) && recorded === sha256File(docPath);
+  } catch {
+    return false;
+  }
+}
+
+function writeUnsignedPdfSrcSha(docPath, pdfPath) {
+  fs.writeFileSync(unsignedPdfSrcShaPath(pdfPath), `${sha256File(docPath)}\n`, "utf8");
 }
 
 /**
- * Build (or reuse a cached) unsigned A4 PDF for the approval preview:
- * same print layout as the signed deliverable, without stamp or signature.
+ * Build (or reuse) the unsigned A4 PDF **in the draft folder** next to the `.doc`:
+ * `Site_Memo_…-SM-NNN_preview_unsigned.pdf`. Same print layout as the signed
+ * deliverable, without stamp or signature. Used for phone preview, create/save
+ * draft email attachment, and as the on-disk base before Approve writes `_signed.pdf`.
  */
 export async function previewPdfFile(folder) {
   const r = resolveDraftFolder(folder);
-  const cacheKey = previewPdfCacheKey(r.docPath);
-  const hit = previewPdfCache.get(cacheKey);
-  if (hit && fs.existsSync(hit)) return hit;
+  const outPath = unsignedPdfPathFor(r.docPath);
+  if (unsignedPdfIsFresh(r.docPath, outPath)) return outPath;
 
-  const pending = previewPdfInFlight.get(cacheKey);
+  const pending = unsignedPdfInFlight.get(r.docPath);
   if (pending) return pending;
 
   const job = (async () => {
+    // Re-check after awaiting another waiter may have finished.
+    if (unsignedPdfIsFresh(r.docPath, outPath)) return outPath;
     const who = signer();
     const docHtml = readDocHtml(r.docPath);
     const { html, letterheadSrc } = buildUnsignedPdf(docHtml, {
       signerName: who.name,
       signerTitle: who.title,
     });
-    const outPath = previewPdfOutPath(cacheKey);
     await deps.renderPdf(html, outPath, { letterheadSrc });
-    previewPdfCache.clear();
-    previewPdfCache.set(cacheKey, outPath);
+    writeUnsignedPdfSrcSha(r.docPath, outPath);
     return outPath;
   })().finally(() => {
-    previewPdfInFlight.delete(cacheKey);
+    unsignedPdfInFlight.delete(r.docPath);
   });
 
-  previewPdfInFlight.set(cacheKey, job);
+  unsignedPdfInFlight.set(r.docPath, job);
   return job;
 }
 
@@ -436,13 +453,11 @@ export function mountSignoffRoutes(app, { staticDir, approveGate, creatorEmailSe
     "/api/drafts/:folder/preview-pdf",
     wrap(async (req, res) => {
       const file = await previewPdfFile(req.params.folder);
-      const r = resolveDraftFolder(req.params.folder);
-      const memo = path.basename(r.docFile, path.extname(r.docFile));
       res.type("application/pdf");
       res.set("Cache-Control", "private, max-age=60");
       res.sendFile(file, {
         headers: {
-          "Content-Disposition": `inline; filename="${memo}_preview_unsigned.pdf"`,
+          "Content-Disposition": `inline; filename="${path.basename(file).replace(/"/g, "")}"`,
         },
       });
     })

@@ -42,15 +42,36 @@ body {
   padding: 0.75rem max(0.75rem, env(safe-area-inset-right)) 4rem max(0.75rem, env(safe-area-inset-left));
 }
 
-.pdf-preview .pdf-frame {
-  display: block;
-  width: 100%;
-  height: min(70vh, 52rem);
-  min-height: 22rem;
+.pdf-preview .pdf-viewer {
   margin: 0.55rem 0 0.35rem;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: #5a6168;
+  padding: 0.5rem;
+  min-height: 12rem;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.pdf-preview .pdf-viewer-status {
+  margin: 1.25rem 0.5rem;
+  color: #e8eef3;
+  text-align: center;
+}
+.pdf-preview .pdf-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+.pdf-preview .pdf-page {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+.pdf-preview .pdf-actions {
+  word-break: break-word;
 }
 
 .card {

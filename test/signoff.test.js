@@ -249,14 +249,17 @@ test("unsigned PDF preview keeps layout but omits stamp, signature, and Date sig
   });
 });
 
-test("GET preview-pdf serves unsigned PDF without Draft UI login", async () => {
+test("GET preview-pdf persists unsigned PDF beside the .doc and serves it without Draft UI login", async () => {
   await withTempMemoRoot(async () => {
     const made = makeDraft();
     const tok = folderToken(made.folder_name);
+    const expectedPath = made.file_path.replace(/\.doc$/i, "_preview_unsigned.pdf");
     const real = deps.renderPdf;
     let seenHtml = "";
+    let renderCount = 0;
     deps.renderPdf = async (html, out) => {
       seenHtml = html;
+      renderCount += 1;
       fs.writeFileSync(out, "%PDF-1.4 unsigned-preview");
       return { pdfPath: out, bytes: 24 };
     };
@@ -271,9 +274,19 @@ test("GET preview-pdf serves unsigned PDF without Draft UI login", async () => {
         assert.doesNotMatch(seenHtml, /class="sm-stamp"/);
         assert.doesNotMatch(seenHtml, /class="sm-signature"/);
 
+        assert.equal(expectedPath, await previewPdfFile(made.folder_name));
+        assert.ok(fs.existsSync(expectedPath));
+        assert.equal(fs.readFileSync(expectedPath, "utf8"), "%PDF-1.4 unsigned-preview");
+        // Fresh on-disk file is reused (no second render).
         const again = await previewPdfFile(made.folder_name);
-        assert.ok(fs.existsSync(again));
-        assert.equal(fs.readFileSync(again, "utf8"), "%PDF-1.4 unsigned-preview");
+        assert.equal(again, expectedPath);
+        assert.equal(renderCount, 1);
+
+        const api = await fetch(`${base}/api/drafts/${tok}`);
+        assert.equal(api.status, 200);
+        const d = await api.json();
+        assert.equal(d.status.hasUnsignedPdf, true);
+        assert.equal(d.status.unsignedPdfFile, path.basename(expectedPath));
       });
     } finally {
       deps.renderPdf = real;
@@ -588,7 +601,17 @@ test("token link views the memo without any login; other routes stay gated", asy
     const tok = folderToken(made.folder_name);
     for (const approvePassword of ["", "signer-pw"]) {
       await withServer2({ password: "pw", approvePassword }, async (base) => {
-        for (const p of [`/approve/${tok}`, `/preview/${tok}`, "/approve.html", "/approve.js", "/approve.css", "/signature-pad.mjs"]) {
+        for (const p of [
+          `/approve/${tok}`,
+          `/preview/${tok}`,
+          "/approve.html",
+          "/approve.js",
+          "/approve.css",
+          "/signature-pad.mjs",
+          "/pdf-viewer.mjs",
+          "/vendor/pdfjs/pdf.min.mjs",
+          "/vendor/pdfjs/pdf.worker.min.mjs",
+        ]) {
           assert.equal((await fetch(`${base}${p}`, { redirect: "manual" })).status, 200, p);
         }
         const api = await fetch(`${base}/api/drafts/${tok}`);

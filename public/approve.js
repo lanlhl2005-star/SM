@@ -1,4 +1,5 @@
 import { createSignaturePad } from "/signature-pad.mjs";
+import { mountPdfViewerSafe } from "/pdf-viewer.mjs";
 
 const app = document.getElementById("app");
 const pathMatch = /^\/(approve|preview)\/([^/]+)\/?$/.exec(location.pathname);
@@ -159,19 +160,35 @@ function bindOtpSend() {
   });
 }
 
+function previewPdfMeta(d) {
+  const signed = Boolean(d.status?.hasSignedPdf);
+  return {
+    signed,
+    pdfUrl: signed ? `${apiBase}/signed-pdf` : `${apiBase}/preview-pdf`,
+    title: signed ? "Memo PDF (signed)" : "Memo PDF (unsigned)",
+    blurb: signed
+      ? "Approved layout with company stamp and signature."
+      : "Ready-to-send layout without stamp or signature. After Approve, this preview switches to the signed PDF.",
+    openLabel: signed ? "Open signed PDF" : "Open unsigned PDF",
+    downloadName: signed ? "signed.pdf" : "preview_unsigned.pdf",
+  };
+}
+
 function previewHtml(d) {
-  if (d.previewError && !d.preview) {
+  if (d.previewError && !d.preview && !d.status?.hasSignedPdf) {
     return `<section class="card"><h2>Preview unavailable</h2>
       <p class="msg error">${esc(d.previewError || "Could not read the draft.")}</p></section>`;
   }
-  const pdfUrl = `${apiBase}/preview-pdf`;
+  const meta = previewPdfMeta(d);
   return `
     <section class="card pdf-preview">
-      <h2>Memo PDF (unsigned)</h2>
-      <p class="memo-ref">Ready-to-send layout without stamp or signature. After Approve, the signed PDF adds those.</p>
-      <iframe class="pdf-frame" title="Unsigned memo PDF" src="${esc(pdfUrl)}"></iframe>
-      <p class="msg">
-        <a class="link" href="${esc(pdfUrl)}" target="_blank" rel="noopener">Open unsigned PDF</a>
+      <h2>${esc(meta.title)}</h2>
+      <p class="memo-ref">${esc(meta.blurb)}</p>
+      <div class="pdf-viewer" id="pdfViewer" data-pdf-url="${esc(meta.pdfUrl)}" data-pdf-label="${esc(meta.title)}" aria-live="polite"></div>
+      <p class="msg pdf-actions">
+        <a class="link" href="${esc(meta.pdfUrl)}" target="_blank" rel="noopener">${esc(meta.openLabel)}</a>
+        ·
+        <a class="link" href="${esc(meta.pdfUrl)}" download="${esc(meta.downloadName)}">Download PDF</a>
         ·
         <a class="link" href="${apiBase}/doc-view" target="_blank" rel="noopener">Full memo layout</a>
       </p>
@@ -180,9 +197,6 @@ function previewHtml(d) {
 
 function statusCard(d) {
   const s = d.status;
-  const pdfLink = s.hasSignedPdf
-    ? `<p class="msg"><a class="link" href="${apiBase}/signed-pdf" target="_blank" rel="noopener">Open signed PDF</a></p>`
-    : "";
   const who =
     s.approvedAt
       ? `<p class="memo-ref">${esc(s.approvedBy)}, ${esc(s.approvedByTitle)} — ${esc(s.signedDate)}</p>`
@@ -206,7 +220,7 @@ function statusCard(d) {
     : "";
   return `<section class="card">
     <span class="badge ${esc(s.state)}">${esc(s.label)}</span>${guide}${readOnly}
-    <p class="memo-ref">${esc(d.folder)}</p>${who}${note}${pdfLink}
+    <p class="memo-ref">${esc(d.folder)}</p>${who}${note}
   </section>`;
 }
 
@@ -355,6 +369,16 @@ function bindSign(d) {
   });
 }
 
+function bindPdfViewer() {
+  const el = document.getElementById("pdfViewer");
+  if (!el) return;
+  const url = el.getAttribute("data-pdf-url") || "";
+  const label = el.getAttribute("data-pdf-label") || "PDF";
+  if (!url) return;
+  // Paint pages as canvases so phones (iOS Safari / Android Chrome) can see the PDF.
+  void mountPdfViewerSafe(el, url, { label });
+}
+
 async function load() {
   try {
     const d = await call(apiBase);
@@ -363,6 +387,7 @@ async function load() {
     let action = "";
     if (!previewOnly) action = approved ? withdrawCard(d) : signCard(d);
     app.innerHTML = statusCard(d) + previewHtml(d) + action;
+    bindPdfViewer();
     if (!previewOnly) {
       if (approved) bindWithdraw();
       else {

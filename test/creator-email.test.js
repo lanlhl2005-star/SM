@@ -103,10 +103,15 @@ function memoPayload() {
   };
 }
 
-test("Create draft emails the editable .doc to creatorEmail (mocked transport)", async () => {
+test("Create draft emails the editable .doc + unsigned PDF to creatorEmail (mocked transport)", async () => {
   await withTempMemoRoot(async () => {
     const sent = [];
     const smtpUser = "elv128wmk@lapkeieng.com.hk";
+    const real = deps.renderPdf;
+    deps.renderPdf = async (_html, out) => {
+      fs.writeFileSync(out, "%PDF-1.4 unsigned-draft-email");
+      return { pdfPath: out, bytes: 28 };
+    };
     const { app } = createApp({
       password: "",
       approvePassword: "",
@@ -135,17 +140,29 @@ test("Create draft emails the editable .doc to creatorEmail (mocked transport)",
       assert.equal(sent[0].to, creatorEmail);
       assert.equal(sent[0].from, smtpUser);
       assert.match(sent[0].subject, new RegExp(`SM-${body.memo_number}`));
-      assert.equal(sent[0].attachments?.length, 1);
+      assert.match(sent[0].subject, /unsigned PDF/i);
+      assert.equal(sent[0].attachments?.length, 2);
       assert.equal(
         sent[0].attachments[0].filename,
         path.basename(body.file_path)
       );
+      assert.equal(
+        sent[0].attachments[1].filename,
+        path.basename(body.file_path).replace(/\.doc$/i, "_preview_unsigned.pdf")
+      );
+      assert.equal(sent[0].attachments[1].contentType, "application/pdf");
+      assert.equal(
+        sent[0].attachments[1].path,
+        body.file_path.replace(/\.doc$/i, "_preview_unsigned.pdf")
+      );
+      assert.ok(fs.existsSync(sent[0].attachments[1].path));
       assert.match(
         sent[0].text,
         /Do not manually edit the \.doc inside the Site Memo folder/i
       );
       assert.match(sent[0].text, /break the Draft UI/i);
       assert.match(sent[0].text, /Save Draft/i);
+      assert.match(sent[0].text, /unsigned PDF preview/i);
 
       const sidecar = fs.readFileSync(
         body.file_path.replace(/\.doc$/i, ".draft-input.json"),
@@ -154,6 +171,7 @@ test("Create draft emails the editable .doc to creatorEmail (mocked transport)",
       const parsed = JSON.parse(sidecar);
       assert.equal(parsed.creatorEmail, creatorEmail);
     } finally {
+      deps.renderPdf = real;
       await new Promise((r) => server.close(r));
     }
   });
@@ -246,13 +264,18 @@ test("Create draft returns emailWarning when SMTP is not configured (still creat
   });
 });
 
-test("Save Draft emails the regenerated editable .doc to stored creatorEmail (mocked transport)", async () => {
+test("Save Draft emails the regenerated editable .doc + unsigned PDF to stored creatorEmail (mocked transport)", async () => {
   await withTempMemoRoot(async () => {
     const creatorEmail = "creator@example.test";
     const made = createDraftMemo({ ...memoPayload(), creatorEmail });
 
     const sent = [];
     const smtpUser = "elv128wmk@lapkeieng.com.hk";
+    const real = deps.renderPdf;
+    deps.renderPdf = async (_html, out) => {
+      fs.writeFileSync(out, "%PDF-1.4 unsigned-save-email");
+      return { pdfPath: out, bytes: 27 };
+    };
     const { app } = createApp({
       password: "",
       approvePassword: "",
@@ -288,20 +311,32 @@ test("Save Draft emails the regenerated editable .doc to stored creatorEmail (mo
       assert.equal(sent[0].to, creatorEmail);
       assert.equal(sent[0].from, smtpUser);
       assert.match(sent[0].subject, new RegExp(`SM-${body.memo_number}`));
-      assert.match(sent[0].subject, /Draft memo \(editable \.doc\)/);
-      assert.equal(sent[0].attachments?.length, 1);
+      assert.match(sent[0].subject, /unsigned PDF/i);
+      assert.equal(sent[0].attachments?.length, 2);
       assert.equal(
         sent[0].attachments[0].filename,
         path.basename(body.file_path)
       );
       assert.equal(sent[0].attachments[0].contentType, "application/msword");
+      assert.equal(
+        sent[0].attachments[1].filename,
+        path.basename(body.file_path).replace(/\.doc$/i, "_preview_unsigned.pdf")
+      );
+      assert.equal(sent[0].attachments[1].contentType, "application/pdf");
+      assert.equal(
+        sent[0].attachments[1].path,
+        body.file_path.replace(/\.doc$/i, "_preview_unsigned.pdf")
+      );
+      assert.ok(fs.existsSync(sent[0].attachments[1].path));
       assert.match(
         sent[0].text,
         /Do not manually edit the \.doc inside the Site Memo folder/i
       );
       assert.match(sent[0].text, /break the Draft UI/i);
       assert.match(sent[0].text, /Save Draft/i);
+      assert.match(sent[0].text, /unsigned PDF preview/i);
     } finally {
+      deps.renderPdf = real;
       await new Promise((r) => server.close(r));
     }
   });

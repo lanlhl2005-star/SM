@@ -91,20 +91,34 @@ export function createCreatorEmailSender(opts = {}) {
           contentType: "application/msword",
         },
       ];
-      subject = `${sm} — Draft memo (editable .doc)`;
+      const pdfName = pdfPath ? path.basename(pdfPath) : "";
+      if (pdfPath) {
+        attachments.push({
+          filename: pdfName,
+          path: pdfPath,
+          contentType: "application/pdf",
+        });
+      }
+      subject = pdfPath
+        ? `${sm} — Draft memo (editable .doc + unsigned PDF)`
+        : `${sm} — Draft memo (editable .doc)`;
       text = [
         `Hi,`,
         ``,
         `Your Site Memo draft is ready: ${sm}.`,
         ``,
-        `Attached: ${path.basename(docPath)} (editable .doc)`,
+        `Attached:`,
+        `- ${path.basename(docPath)} (editable .doc)`,
+        pdfPath ? `- ${pdfName} (unsigned PDF preview)` : null,
         ``,
         `Important: Do not manually edit the .doc inside the Site Memo folder on the server/share.`,
         `Manual edits will break the Draft UI’s ability to load/edit that memo next time.`,
         `Make changes through the Draft UI (Save Draft), which regenerates the system .doc.`,
         ``,
         `— Site Memo Draft UI`,
-      ].join("\n");
+      ]
+        .filter((line) => line !== null)
+        .join("\n");
     } else if (kind === "changes") {
       // Notify only — creator already has the editable .doc from Create/Save Draft.
       const noteText = String(note ?? "").trim();
@@ -154,6 +168,9 @@ export function createCreatorEmailSender(opts = {}) {
       if (kind === "draft" && docPath && !fs.existsSync(docPath)) {
         return `Email skipped: memo .doc not found at ${docPath}`;
       }
+      if (kind === "draft" && pdfPath && !fs.existsSync(pdfPath)) {
+        return `Email skipped: unsigned PDF not found at ${pdfPath}`;
+      }
       if (kind === "approved" && pdfPath && !fs.existsSync(pdfPath)) {
         return `Email skipped: signed PDF not found at ${pdfPath}`;
       }
@@ -176,9 +193,9 @@ export function createCreatorEmailSender(opts = {}) {
   return {
     smtp,
     configured,
-    /** @param {{ to: string, memoNumber: string, docPath: string, folderName?: string }} */
-    async sendDraftToCreator({ to, memoNumber, docPath }) {
-      return trySend("draft", { to, memoNumber, docPath });
+    /** @param {{ to: string, memoNumber: string, docPath: string, pdfPath?: string, folderName?: string }} */
+    async sendDraftToCreator({ to, memoNumber, docPath, pdfPath }) {
+      return trySend("draft", { to, memoNumber, docPath, pdfPath });
     },
     /** @param {{ to: string, memoNumber: string, pdfPath: string, docPath?: string }} */
     async sendApprovedToCreator({ to, memoNumber, pdfPath, docPath }) {
