@@ -95,7 +95,7 @@ export function createCreatorEmailSender(opts = {}) {
       text = [
         `Hi,`,
         ``,
-        `Your Site Memo draft is created: ${sm}.`,
+        `Your Site Memo draft is ready: ${sm}.`,
         ``,
         `Attached: ${path.basename(docPath)} (editable .doc)`,
         ``,
