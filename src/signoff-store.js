@@ -5,6 +5,8 @@ import { config } from "./config.js";
 
 export const APPROVAL_SUFFIX = ".approval.json";
 export const SIGNED_PDF_SUFFIX = "_signed.pdf";
+/** Unsigned A4 preview PDF written beside the draft `.doc` (before stamp/signature). */
+export const UNSIGNED_PDF_SUFFIX = "_preview_unsigned.pdf";
 
 export class SignoffError extends Error {
   constructor(message, status = 400, code = null) {
@@ -20,6 +22,10 @@ export function sidecarPathFor(docPath) {
 
 export function signedPdfPathFor(docPath) {
   return docPath.replace(/\.doc$/i, SIGNED_PDF_SUFFIX);
+}
+
+export function unsignedPdfPathFor(docPath) {
+  return docPath.replace(/\.doc$/i, UNSIGNED_PDF_SUFFIX);
 }
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{8,}$/;
@@ -220,9 +226,13 @@ export const STATUS_LABELS = {
 /** Derive the status shown in Draft UI from the sidecar and the current .doc. */
 export function approvalStatus(docPath, record = readApproval(docPath)) {
   const pdfPath = signedPdfPathFor(docPath);
+  const unsignedPdfPath = unsignedPdfPathFor(docPath);
   const base = {
     pdfPath,
     pdfFile: path.basename(pdfPath),
+    unsignedPdfPath,
+    unsignedPdfFile: path.basename(unsignedPdfPath),
+    hasUnsignedPdf: fs.existsSync(unsignedPdfPath),
     approvedBy: record?.approvedBy || null,
     approvedByTitle: record?.approvedByTitle || null,
     approvedAt: record?.approvedAt || null,

@@ -81,6 +81,7 @@ const APPROVE_VIEW_STATIC = new Set([
   "/approve.css",
   "/approve.js",
   "/signature-pad.mjs",
+  "/pdf-viewer.mjs",
   "/favicon.ico",
 ]);
 
@@ -96,6 +97,8 @@ export function isPublicApproveViewPath(method, pathOnly) {
   if (m !== "GET" && m !== "HEAD") return false;
   const p = String(pathOnly || "");
   if (APPROVE_VIEW_STATIC.has(p)) return true;
+  // pdf.js build used by the phone PDF canvas viewer (no Draft UI login).
+  if (p.startsWith("/vendor/pdfjs/")) return true;
   const hit =
     /^\/(?:approve|preview)\/([^/]+)\/?$/.exec(p) ||
     /^\/api\/drafts\/([^/]+)\/?$/.exec(p) ||

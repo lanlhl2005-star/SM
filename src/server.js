@@ -20,7 +20,7 @@ import {
   resolveDraftUiPassword,
 } from "./draft-ui-auth.js";
 import { fromChoices } from "./from-options.js";
-import { mountSignoffRoutes } from "./signoff.js";
+import { mountSignoffRoutes, previewPdfFile } from "./signoff.js";
 import { formatDocSeq, formatFolderNn, nextMemoSequence } from "./memo-number.js";
 import { MAX_UPLOAD_BYTES, UPLOAD_GROUP, saveLocalUpload } from "./uploads.js";
 import { createCreatorEmailSender, normalizeEmail } from "./creator-email.js";
@@ -216,14 +216,25 @@ export function createApp(opts = {}) {
         input.creatorEmail ?? input.creator_email
       );
       const result = createDraftMemo({ ...input, creatorEmail });
+      // Persist unsigned PDF beside the .doc (phone preview + email + pre-approve base).
+      let unsignedPdfPath = "";
+      let pdfWarn = "";
+      try {
+        unsignedPdfPath = await previewPdfFile(result.folder_name);
+      } catch (err) {
+        pdfWarn = `Unsigned PDF preview failed: ${String(err.message || err)}`;
+        console.warn(pdfWarn);
+      }
       const warn =
         creatorEmailSender &&
         (await creatorEmailSender.sendDraftToCreator({
           to: creatorEmail,
           memoNumber: result.memo_number,
           docPath: result.file_path,
+          pdfPath: unsignedPdfPath || undefined,
         }));
-      if (warn) result.emailWarning = warn;
+      const emailWarning = [warn, pdfWarn].filter(Boolean).join(" ");
+      if (emailWarning) result.emailWarning = emailWarning;
       res.status(201).json(result);
     } catch (err) {
       res.status(400).json({ error: String(err.message || err) });
@@ -250,19 +261,30 @@ export function createApp(opts = {}) {
   });
 
   // Regenerate .doc in the same (Draft) folder — no SM-xxx bump, token stays valid.
-  // Emails the regenerated editable .doc to stored creatorEmail (same SMTP as Create).
+  // Emails the regenerated editable .doc + unsigned PDF to stored creatorEmail (same SMTP as Create).
   app.put("/api/drafts/:folder", async (req, res) => {
     try {
       const result = updateDraftMemo(req.params.folder, req.body || {});
       const sidecar = readDraftInput(result.file_path);
+      // Regenerate persisted unsigned PDF when the .doc changes.
+      let unsignedPdfPath = "";
+      let pdfWarn = "";
+      try {
+        unsignedPdfPath = await previewPdfFile(result.folder_name);
+      } catch (err) {
+        pdfWarn = `Unsigned PDF preview failed: ${String(err.message || err)}`;
+        console.warn(pdfWarn);
+      }
       const warn =
         creatorEmailSender &&
         (await creatorEmailSender.sendDraftToCreator({
           to: sidecar?.creatorEmail || "",
           memoNumber: result.memo_number,
           docPath: result.file_path,
+          pdfPath: unsignedPdfPath || undefined,
         }));
-      if (warn) result.emailWarning = warn;
+      const emailWarning = [warn, pdfWarn].filter(Boolean).join(" ");
+      if (emailWarning) result.emailWarning = emailWarning;
       res.json(result);
     } catch (err) {
       const status = err instanceof SignoffError ? err.status : 400;
