@@ -99,7 +99,7 @@ export function isPublicApproveViewPath(method, pathOnly) {
   const hit =
     /^\/(?:approve|preview)\/([^/]+)\/?$/.exec(p) ||
     /^\/api\/drafts\/([^/]+)\/?$/.exec(p) ||
-    /^\/api\/drafts\/([^/]+)\/(?:photo\/\d+\/\d+|doc-view|signed-pdf)\/?$/.exec(p);
+    /^\/api\/drafts\/([^/]+)\/(?:photo\/\d+\/\d+|doc-view|signed-pdf|preview-pdf)\/?$/.exec(p);
   return Boolean(hit && TOKEN_SEGMENT.test(hit[1]) && folderFromToken(hit[1]));
 }
 

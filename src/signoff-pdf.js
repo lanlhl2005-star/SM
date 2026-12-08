@@ -15,10 +15,12 @@ export const STAMP_OUTER_DIAMETER_MM = 17;
 
 /**
  * Ink outer-circle diameter ÷ PNG width for assets/lap-kei-company-stamp.png
- * (634×658 RGB). Img CSS width is diameter / this so the printed circle is
- * STAMP_OUTER_DIAMETER_MM (aspect ratio kept; height:auto; no crop).
+ * (840×807 RGB, clearer scan). Img CSS width is diameter / this so the printed
+ * circle is STAMP_OUTER_DIAMETER_MM (aspect ratio kept; height:auto; no crop).
+ * Diameter measured as max radius×2 of pixels with min(R,G,B) < 245 (same
+ * method as the prior 634×658 asset).
  */
-export const STAMP_INK_DIAMETER_OVER_WIDTH = 602.4757256520797 / 634;
+export const STAMP_INK_DIAMETER_OVER_WIDTH = 751.4020228878813 / 840;
 
 /** CSS width for the stamp img so the outer ink circle prints at 17 mm. */
 export const STAMP_IMG_WIDTH_MM =
@@ -41,8 +43,13 @@ export function pngDataUri(buf) {
  * handwritten signature is above the printed name, as on the template's blank
  * lines between "Lap Kei Engineering Co., Ltd." and "KS Ho".
  * Stamp outer circle prints at STAMP_OUTER_DIAMETER_MM on A4.
+ * Pass `unsigned: true` (or omit stamp/signature) for a blank sign-off block
+ * that keeps the same layout space without ink.
  */
-export function signBlockHtml({ signatureDataUri, stampDataUri }) {
+export function signBlockHtml({ signatureDataUri, stampDataUri, unsigned = false } = {}) {
+  if (unsigned || !signatureDataUri || !stampDataUri) {
+    return `<div class="sm-sign-block sm-sign-block-unsigned" style="position:relative;height:84pt;margin:0;"></div>`;
+  }
   return `<div class="sm-sign-block" style="position:relative;height:84pt;margin:0;">
   <img class="sm-stamp" alt="Company stamp" src="${stampDataUri}"
     style="position:absolute;left:112pt;top:-18pt;width:${STAMP_IMG_WIDTH_MM}mm;height:auto;opacity:0.85;mix-blend-mode:multiply;clip-path:circle(48% at 50% 50%);filter:contrast(1.5) brightness(1.08);"/>
@@ -62,13 +69,16 @@ const PDF_CSS = `
 /**
  * Turn the draft's Word-HTML into print HTML with letterhead repeated on every
  * page, plus the stamp + drawn signature + signer lines in the sign-off area.
+ * Set `opts.unsigned: true` for the approval preview PDF: same layout, blank
+ * sign-off (no stamp, signature, or "Date signed").
  */
 export function buildSignedPdfHtml(docHtml, opts) {
   return buildSignedPdf(docHtml, opts).html;
 }
 
 /** Same as buildSignedPdfHtml, plus the letterhead data URI for the page header. */
-export function buildSignedPdf(docHtml, opts) {
+export function buildSignedPdf(docHtml, opts = {}) {
+  const unsigned = opts.unsigned === true;
   const signerName = opts.signerName || config.projectLocked.signatory_name;
   const signerTitle = opts.signerTitle || config.projectLocked.signatory_title;
   let html = String(docHtml);
@@ -82,8 +92,10 @@ export function buildSignedPdf(docHtml, opts) {
   }
   if (!letterheadSrc) letterheadSrc = pngDataUri(extractLetterheadPngFromTemplate());
 
-  const block = signBlockHtml(opts);
-  const dateLine = `<p class="MsoNormal" style="margin:2pt 0 0 0;font-size:9pt;font-family:Calibri;">Date signed: ${escapeHtml(opts.signedDate)}</p>`;
+  const block = signBlockHtml({ ...opts, unsigned });
+  const dateLine = unsigned
+    ? ""
+    : `<p class="MsoNormal" style="margin:2pt 0 0 0;font-size:9pt;font-family:Calibri;">Date signed: ${escapeHtml(opts.signedDate)}</p>`;
 
   const yf = html.indexOf("Yours faithfully,");
   const nameIdx = yf >= 0 ? html.indexOf(`>${escapeHtml(signerName)}</p>`, yf) : -1;
@@ -117,6 +129,11 @@ export function buildSignedPdf(docHtml, opts) {
 
   html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${PDF_CSS}</head>`) : PDF_CSS + html;
   return { html, letterheadSrc };
+}
+
+/** Approval-preview HTML: sendable A4 layout without stamp or signature. */
+export function buildUnsignedPdf(docHtml, opts = {}) {
+  return buildSignedPdf(docHtml, { ...opts, unsigned: true });
 }
 
 /** Letterhead repeats on every page via Chrome's header (CSS fixed boxes do not). */
