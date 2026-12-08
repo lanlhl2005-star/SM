@@ -15,16 +15,16 @@
     <div class="top-brand" aria-label="Lap Kei project branding">
       <img
         class="top-brand-logo"
-        src="/brand/lap-kei-logo-128.png"
-        width="128"
-        height="118"
+        src="/brand/lap-kei-logo.png"
+        width="256"
+        height="236"
         alt="Lap Kei Engineering logo"
       />
       <img
         class="top-brand-photo"
-        src="/brand/project-photo-header-160.png"
-        width="160"
-        height="160"
+        src="/brand/project-photo-header.png"
+        width="320"
+        height="320"
         alt="Project photo"
       />
     </div>
@@ -36,59 +36,81 @@
   </header>
 
   <div class="workspace">
-    <!-- Default collapsed on all viewports so draft workflow keeps the space; expand on demand -->
-    <details class="memo-guide" id="memoGuide">
-      <summary>
+    <!-- Thin in-flow trigger only; panel is a fixed overlay so open/close never reflows the form -->
+    <div class="memo-guide-bar">
+      <button
+        type="button"
+        class="memo-guide-open-btn"
+        id="memoGuideOpenBtn"
+        aria-haspopup="dialog"
+        aria-controls="memoGuide"
+        aria-expanded="false"
+      >
         <span class="memo-guide-summary-title">How this maps to the memo</span>
-        <span class="memo-guide-summary-hint">Sample Site Memo — tap a number to highlight the matching field</span>
-      </summary>
-      <div class="memo-guide-body">
-        <div class="memo-guide-stage">
-          <div class="memo-guide-figure" id="memoGuideFigure">
-            <img
-              src="/guide/sm-sample-annotated.jpg"
-              width="909"
-              height="1295"
-              alt="Sample Site Memo showing letterhead, meta fields, project, subject, body, photo blocks, and sign-off"
-            />
-            <!-- Positions are % of the composite sample (header screenshot + photos/sign-off). -->
-            <button type="button" class="guide-marker" style="left:3%;top:5%" data-guide="1" title="Letterhead / header">1</button>
-            <button type="button" class="guide-marker" style="left:3%;top:18%" data-guide="2" title="From">2</button>
-            <button type="button" class="guide-marker" style="left:52%;top:18%" data-guide="3" title="To">3</button>
-            <button type="button" class="guide-marker" style="left:3%;top:24%" data-guide="4" title="Date">4</button>
-            <button type="button" class="guide-marker" style="left:52%;top:24%" data-guide="5" title="Company">5</button>
-            <button type="button" class="guide-marker" style="left:3%;top:30%" data-guide="6" title="Our Ref.">6</button>
-            <button type="button" class="guide-marker" style="left:52%;top:30%" data-guide="7" title="Copy to">7</button>
-            <button type="button" class="guide-marker" style="left:3%;top:37%" data-guide="8" title="Project">8</button>
-            <button type="button" class="guide-marker" style="left:3%;top:44%" data-guide="9" title="Subject">9</button>
-            <button type="button" class="guide-marker" style="left:3%;top:50%" data-guide="10" title="Body intro &amp; bullets">10</button>
-            <button type="button" class="guide-marker" style="left:3%;top:68%" data-guide="11" title="Photo block + caption">11</button>
-            <button type="button" class="guide-marker" style="left:3%;top:90%" data-guide="12" title="Sign-off">12</button>
+        <span class="memo-guide-summary-hint">Sample Site Memo — open when you need it; tap a number to highlight the matching field</span>
+      </button>
+    </div>
+
+    <div class="memo-guide-overlay" id="memoGuideOverlay" hidden>
+      <div class="memo-guide-backdrop" data-guide-dismiss tabindex="-1" aria-hidden="true"></div>
+      <div
+        class="memo-guide"
+        id="memoGuide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="memoGuideTitle"
+        tabindex="-1"
+      >
+        <div class="memo-guide-chrome">
+          <div class="memo-guide-chrome-text">
+            <h2 id="memoGuideTitle" class="memo-guide-summary-title">How this maps to the memo</h2>
+            <p class="memo-guide-summary-hint">Sample Site Memo — tap a number to highlight the matching field</p>
           </div>
-          <ol class="memo-guide-legend">
-            <li data-guide="1"><b>1 · Letterhead</b> — Word template header (company mark shown in the app header above; full letterhead still in the .doc)</li>
-            <li data-guide="2"><b>2 · From</b> — pick the sender from the dropdown (defaults to the project sender)</li>
-            <li data-guide="3"><b>3 · To</b> — project-locked receiver</li>
-            <li data-guide="4"><b>4 · Date</b> — editable date field</li>
-            <li data-guide="5"><b>5 · Company</b> — project-locked company</li>
-            <li data-guide="6"><b>6 · Our Ref.</b> — next memo number (SM-xxx)</li>
-            <li data-guide="7"><b>7 · Copy to</b> — optional; usually empty</li>
-            <li data-guide="8"><b>8 · Project</b> — project-locked title</li>
-            <li data-guide="9"><b>9 · Subject</b> — editable subject</li>
-            <li data-guide="10"><b>10 · Body</b> — intro paragraph + bullets</li>
-            <li data-guide="11"><b>11 · Photos</b> — bordered photo block(s) + caption</li>
-            <li data-guide="12"><b>12 · Sign-off</b> — project-locked signatory</li>
-          </ol>
+          <button type="button" class="btn btn-ghost memo-guide-close" id="memoGuideCloseBtn" aria-label="Close guide">
+            Close
+          </button>
+        </div>
+        <div class="memo-guide-body">
+          <div class="memo-guide-stage">
+            <div class="memo-guide-figure" id="memoGuideFigure">
+              <img
+                src="/guide/sm-sample-annotated.jpg"
+                width="909"
+                height="1295"
+                alt="Sample Site Memo showing letterhead, meta fields, project, subject, body, photo blocks, and sign-off"
+              />
+              <!-- Positions are % of the composite sample (header screenshot + photos/sign-off). -->
+              <button type="button" class="guide-marker" style="left:3%;top:5%" data-guide="1" title="Letterhead / header">1</button>
+              <button type="button" class="guide-marker" style="left:3%;top:18%" data-guide="2" title="From">2</button>
+              <button type="button" class="guide-marker" style="left:52%;top:18%" data-guide="3" title="To">3</button>
+              <button type="button" class="guide-marker" style="left:3%;top:24%" data-guide="4" title="Date">4</button>
+              <button type="button" class="guide-marker" style="left:52%;top:24%" data-guide="5" title="Company">5</button>
+              <button type="button" class="guide-marker" style="left:3%;top:30%" data-guide="6" title="Our Ref.">6</button>
+              <button type="button" class="guide-marker" style="left:52%;top:30%" data-guide="7" title="Copy to">7</button>
+              <button type="button" class="guide-marker" style="left:3%;top:37%" data-guide="8" title="Project">8</button>
+              <button type="button" class="guide-marker" style="left:3%;top:44%" data-guide="9" title="Subject">9</button>
+              <button type="button" class="guide-marker" style="left:3%;top:50%" data-guide="10" title="Body intro &amp; bullets">10</button>
+              <button type="button" class="guide-marker" style="left:3%;top:68%" data-guide="11" title="Photo block + caption">11</button>
+              <button type="button" class="guide-marker" style="left:3%;top:90%" data-guide="12" title="Sign-off">12</button>
+            </div>
+            <ol class="memo-guide-legend">
+              <li data-guide="1"><b>1 · Letterhead</b> — Word template header (company mark shown in the app header above; full letterhead still in the .doc)</li>
+              <li data-guide="2"><b>2 · From</b> — pick the sender from the dropdown (defaults to the project sender)</li>
+              <li data-guide="3"><b>3 · To</b> — project-locked receiver</li>
+              <li data-guide="4"><b>4 · Date</b> — editable date field</li>
+              <li data-guide="5"><b>5 · Company</b> — project-locked company</li>
+              <li data-guide="6"><b>6 · Our Ref.</b> — next memo number (SM-xxx)</li>
+              <li data-guide="7"><b>7 · Copy to</b> — optional; usually empty</li>
+              <li data-guide="8"><b>8 · Project</b> — project-locked title</li>
+              <li data-guide="9"><b>9 · Subject</b> — editable subject</li>
+              <li data-guide="10"><b>10 · Body</b> — intro paragraph + bullets</li>
+              <li data-guide="11"><b>11 · Photos</b> — bordered photo block(s) + caption</li>
+              <li data-guide="12"><b>12 · Sign-off</b> — project-locked signatory</li>
+            </ol>
+          </div>
         </div>
       </div>
-    </details>
-    <script>
-      (function () {
-        var g = document.getElementById("memoGuide");
-        /* Always start collapsed — frees space for the draft workflow (desktop + phone). */
-        if (g) g.open = false;
-      })();
-    </script>
+    </div>
 
     <main class="layout">
       <section class="panel" aria-labelledby="browse-heading">

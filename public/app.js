@@ -1491,6 +1491,53 @@ function initDeviceUpload() {
 /** @type {string | null} */
 let activeGuide = null;
 
+/** @type {Element | null} */
+let guideReturnFocus = null;
+
+function isGuideOpen() {
+  const overlay = $("memoGuideOverlay");
+  return Boolean(overlay && !overlay.hasAttribute("hidden"));
+}
+
+/**
+ * Open/close the fixed guide overlay. Does not change document-flow height.
+ * @param {boolean} open
+ * @param {{ restoreFocus?: boolean }} [opts]
+ */
+function setGuideOpen(open, opts = {}) {
+  const overlay = $("memoGuideOverlay");
+  const openBtn = $("memoGuideOpenBtn");
+  const closeBtn = $("memoGuideCloseBtn");
+  if (!overlay || !openBtn) return;
+
+  const currentlyOpen = isGuideOpen();
+  if (open === currentlyOpen) {
+    openBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    return;
+  }
+
+  if (open) {
+    guideReturnFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : openBtn;
+    overlay.removeAttribute("hidden");
+    openBtn.setAttribute("aria-expanded", "true");
+    queueMicrotask(() => {
+      (closeBtn || $("memoGuide"))?.focus?.();
+    });
+  } else {
+    overlay.setAttribute("hidden", "");
+    openBtn.setAttribute("aria-expanded", "false");
+    if (opts.restoreFocus !== false) {
+      const back =
+        guideReturnFocus instanceof HTMLElement && document.contains(guideReturnFocus)
+          ? guideReturnFocus
+          : openBtn;
+      queueMicrotask(() => back.focus?.());
+    }
+    guideReturnFocus = null;
+  }
+}
+
 function clearGuideHighlight() {
   document
     .querySelectorAll(".guide-active")
@@ -1500,6 +1547,7 @@ function clearGuideHighlight() {
 
 /**
  * Highlight sample markers + matching form controls for a guide number.
+ * Never auto-opens the overlay — typing/focus must not shove the form.
  * @param {string | number | null} n
  * @param {{ scrollField?: boolean, scrollMarker?: boolean }} [opts]
  */
@@ -1518,15 +1566,12 @@ function setGuideActive(n, opts = {}) {
     const field = document.querySelector(`[data-guide-field~="${id}"]`);
     if (field) field.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
-  if (opts.scrollMarker) {
+  // Only scroll markers inside the overlay when it is already open.
+  if (opts.scrollMarker && isGuideOpen()) {
     const marker = document.querySelector(
       `.memo-guide-figure .guide-marker[data-guide="${id}"]`
     );
-    if (marker) {
-      marker.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      const guide = $("memoGuide");
-      if (guide && !guide.open) guide.open = true;
-    }
+    if (marker) marker.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 }
 
@@ -1538,44 +1583,35 @@ function bindGuideFieldHovers(root) {
   root.querySelectorAll("[data-guide-field]").forEach((el) => {
     if (el.dataset.guideBound === "1") return;
     el.dataset.guideBound = "1";
-    el.addEventListener("mouseenter", () => {
+    const activate = () => {
       const n = el.getAttribute("data-guide-field")?.trim().split(/\s+/)[0];
       if (n) setGuideActive(n, { scrollField: false, scrollMarker: true });
-    });
-    el.addEventListener("focusin", () => {
-      const n = el.getAttribute("data-guide-field")?.trim().split(/\s+/)[0];
-      if (n) setGuideActive(n, { scrollField: false, scrollMarker: true });
-    });
-    el.addEventListener("click", () => {
-      const n = el.getAttribute("data-guide-field")?.trim().split(/\s+/)[0];
-      if (n) setGuideActive(n, { scrollField: false, scrollMarker: true });
-    });
+    };
+    el.addEventListener("mouseenter", activate);
+    el.addEventListener("focusin", activate);
+    el.addEventListener("click", activate);
   });
 }
 
-/**
- * Guide stays collapsed by default on every viewport so the draft workflow keeps
- * the space under the header. Users can expand it; respect an explicit toggle.
- * Inline script in index.html applies the same default before paint.
- */
-function syncGuideOpenForViewport() {
-  const guide = $("memoGuide");
-  if (!guide || guide.dataset.userToggled === "1") return;
-  guide.open = false;
-}
-
 function initMemoGuide() {
-  const guide = $("memoGuide");
-  if (guide) {
-    syncGuideOpenForViewport();
-    const summary = guide.querySelector("summary");
-    summary?.addEventListener("click", () => {
-      // After the browser toggles open, remember the user chose explicitly.
-      queueMicrotask(() => {
-        guide.dataset.userToggled = "1";
-      });
-    });
-  }
+  const openBtn = $("memoGuideOpenBtn");
+  const closeBtn = $("memoGuideCloseBtn");
+  const overlay = $("memoGuideOverlay");
+
+  // Always start closed — fixed overlay never owns document-flow height.
+  setGuideOpen(false, { restoreFocus: false });
+
+  openBtn?.addEventListener("click", () => setGuideOpen(true));
+  closeBtn?.addEventListener("click", () => setGuideOpen(false));
+  overlay?.querySelectorAll("[data-guide-dismiss]").forEach((el) => {
+    el.addEventListener("click", () => setGuideOpen(false));
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && isGuideOpen()) {
+      e.preventDefault();
+      setGuideOpen(false);
+    }
+  });
 
   const figure = $("memoGuideFigure");
   if (!figure) return;
