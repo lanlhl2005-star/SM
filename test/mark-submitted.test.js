@@ -133,7 +133,8 @@ test("markDraftSubmitted renames folder, updates sidecar paths, breaks old token
     assert.equal(record.pdfPath, path.join(result.folder_path, record.pdfFile));
     assert.ok(fs.existsSync(record.pdfPath));
 
-    assert.equal(folderFromToken(oldToken), made.folder_name);
+    // Opaque token revoked + Draft folder gone → link no longer resolves.
+    assert.equal(folderFromToken(oldToken), null);
     assert.throws(
       () => resolveDraftFolder(oldToken),
       (err) => err.code === "NOT_FOUND" || err.code === "BAD_FOLDER"
@@ -173,7 +174,7 @@ test("POST /api/drafts/:folder/mark-submitted renames and shows new folder name"
           body: "{}",
         }
       );
-      assert.equal(again.status, 404);
+      assert.ok([400, 404].includes(again.status), `got ${again.status}`);
       const err = await again.json();
       assert.ok(err.code === "NOT_FOUND" || err.code === "BAD_FOLDER");
     });

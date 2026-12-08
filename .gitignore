@@ -13,6 +13,9 @@ build/
 
 # Generated Drafts under mock Site Memo (keep seed Submitted folders)
 mock/Site Memo/SM-* (Draft)/
+# Opaque approve/preview link token index (lives under Site Memo root)
+.approve-link-tokens.json
+.approve-link-tokens.json.tmp
 
 # WhatsApp Desktop backup watcher local state + mock copies it may create
 .backup-watch-state.json

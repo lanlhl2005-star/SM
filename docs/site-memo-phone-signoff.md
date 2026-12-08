@@ -5,13 +5,13 @@ Last step before send-out: the fixed signer **KS Ho — Senior Technical Manager
 ## Flow
 
 1. Author creates a Draft in Draft UI, or opens an existing one with **Edit in Draft UI** / `/?edit=<token>`, edits fields and photo blocks, then **Save Draft .doc** (same folder + SM number; Word hand-edit still works). Draft UI also collects the author’s email and (when SMTP is configured) emails the creator the editable `.doc` on **Create Draft** and again after **Save Draft** (to the stored `creatorEmail`), and the signed PDF only after **Approve** (From = `SMTP_USER`). Create/Save still succeed if SMTP is missing; the UI shows `emailWarning`.
-2. Draft UI → **Send for approval** (share) or **Copy link** (after Create/Save Draft, or in section 4 for any existing Draft). The link is `…/approve/<token>`, where `<token>` is the base64url of the folder name (only `A-Za-z0-9_-`: no spaces or parentheses, so WhatsApp cannot cut it at `SM-15`). The author's **Open preview (read-only)** (`/preview/<token>`) has no Approve button or signature pad. KS Ho uses the shared approve link. After Save, refresh `/preview` or `/approve` to see the latest `.doc`.
-3. Approver opens the link (no login needed to view), checks Subject / From / meta / body / photos + captions, draws the signature (required), confirms the date (default today), taps **Send code** (email OTP to KS Ho), enters the code, then taps **Approve and sign** or **Request changes** (optional note). If email OTP is not configured, the page falls back to the approve password field instead.
+2. Draft UI → **Send for approval** (share) or **Copy link** (after Create/Save Draft, or in section 4 for any existing Draft). The link is `…/approve/<token>`, where `<token>` is an unguessable random id (only `A-Za-z0-9_-`: no spaces or parentheses, so WhatsApp cannot cut it at `SM-15`), mapped to the Draft folder in `Site Memo/.approve-link-tokens.json`. Legacy links that used base64url of the folder name still resolve while the folder remains `(Draft)`. The author's **Open preview (read-only)** (`/preview/<token>`) has no Approve button or signature pad. KS Ho uses the shared approve link. After Save, refresh `/preview` or `/approve` to see the latest `.doc`.
+3. Approver opens the link (no login needed to view), checks Subject / From / meta / body / photos + captions, draws the signature (required), confirms the date (default today), taps **Send code** (email OTP to KS Ho), enters the code, then taps **Approve and sign** or **Request changes** (optional note). If email OTP is not configured (non-production only), the page falls back to the approve password field instead.
 4. On approve the server writes next to the `.doc` (folder stays `(Draft)`):
    - `Site_Memo_LK-P01043-SM-NNN_signed.pdf` — letterhead on every page, stamp + drawn signature above `KS Ho / Senior Technical Manager`, plus "Date signed".
    - `Site_Memo_LK-P01043-SM-NNN.approval.json` — `status`, `approvedBy`, `approvedByTitle`, `approvedAt`, `signedDate`, `pdfPath`, `docSha256`, `note`.
    (When SMTP is configured, it also emails the creator the signed PDF only — not the editable `.doc`. If SMTP/creator email is missing, approval still succeeds but the UI shows a warning.)
-5. Draft UI shows **Approved – awaiting send**. A human sends the PDF/memo out themselves (no auto WhatsApp). **After** that send-out, use Draft UI **Mark as Submitted** (or rename the folder by hand) so `(Draft)` → `(Submitted)`. Create/generate still writes `(Draft)` only. The approve token is base64url of the folder name — after rename, old `/approve/<token>` / `/preview/<token>` links no longer resolve.
+5. Draft UI shows **Approved – awaiting send**. A human sends the PDF/memo out themselves (no auto WhatsApp). **After** that send-out, use Draft UI **Mark as Submitted** (or rename the folder by hand) so `(Draft)` → `(Submitted)`. Create/generate still writes `(Draft)` only. Mark as Submitted revokes the opaque token mapping — old `/approve/<token>` / `/preview/<token>` links no longer resolve.
 
 ### Request changes
 
@@ -19,12 +19,21 @@ Last step before send-out: the fixed signer **KS Ho — Senior Technical Manager
 
 ### Authentication and roles
 
-- **View needs only the link.** `GET /approve/<token>`, `/preview/<token>`, `/approve.*` assets, `/signature-pad.mjs` and `GET /api/drafts/<token>[/photo/…|/doc-view|/signed-pdf]` skip the Draft UI login (only for a valid `(Draft)` token; legacy percent-encoded folder links and `GET /api/drafts` still need the Draft UI session). The token is the base64url of the folder name, so treat the link as semi-private and share it only with KS Ho.
+- **View needs only the link.** `GET /approve/<token>`, `/preview/<token>`, `/approve.*` assets, `/signature-pad.mjs` and `GET /api/drafts/<token>[/photo/…|/doc-view|/signed-pdf]` skip the Draft UI login (only for a valid `(Draft)` token; legacy percent-encoded folder links and `GET /api/drafts` still need the Draft UI session). Treat the link as a capability secret and share it only with KS Ho.
 - **Acting prefers email OTP.** When `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, and `APPROVE_OTP_EMAIL` are set, `POST …/approve-otp/send` emails a 6-digit code (default TTL ~10 min, single-use). Then `POST …/approve` and `POST …/request-changes` need `approveOtp` in the JSON body (or `X-Approve-Otp`). Codes: `401 APPROVE_OTP_REQUIRED` / `APPROVE_OTP_INVALID` / `APPROVE_OTP_EXPIRED`, `429 APPROVE_OTP_LOCKED` / `APPROVE_OTP_SEND_LOCKED`, `503 APPROVE_OTP_NOT_CONFIGURED`. Fill `SMTP_PASS` and `APPROVE_OTP_EMAIL` in local `.env` only (placeholders stay empty in `.env.example`).
-- **Password fallback** when OTP is not configured: `approvePassword` / `X-Approve-Password` with `APPROVE_UI_PASSWORD` if set, else `DRAFT_UI_PASSWORD`, else open (dev). OTP wins over passwords when both are configured. A Draft UI session cookie alone never approves.
-- `GET /api/drafts/<token>` returns `approveAuth: { required, mode: "otp"|"password"|"none", otpEmailHint }` so the page shows Send code + OTP field, or the password field, only when needed.
+- **Production fail-closed.** With `NODE_ENV=production` or `REQUIRE_APPROVE_OTP=1`, missing SMTP/`APPROVE_OTP_EMAIL` refuses Approve / Request changes (`503 APPROVE_OTP_NOT_CONFIGURED`) instead of falling back to password/open. Emergency escape hatch only: `ALLOW_OPEN_APPROVE=1`.
+- **Password fallback** when OTP is not configured (non-production): `approvePassword` / `X-Approve-Password` with `APPROVE_UI_PASSWORD` if set, else `DRAFT_UI_PASSWORD`, else open (dev). OTP wins over passwords when both are configured. A Draft UI session cookie alone never approves.
+- `GET /api/drafts/<token>` returns `approveAuth: { required, mode: "otp"|"otp_required"|"password"|"none", otpEmailHint }` so the page shows Send code + OTP field, or the password field, only when needed.
 - With neither OTP nor password configured, approve actions are open (dev only) — configure SMTP + `APPROVE_OTP_EMAIL` (preferred) before sharing a link.
-- Legacy links with a percent-encoded folder (`/approve/SM-15%204567%20%28Draft%29`) still work; the server accepts folder names or tokens in every `:folder` route.
+- Legacy links with a percent-encoded folder (`/approve/SM-15%204567%20%28Draft%29`) or the old base64url folder token still work while the folder is `(Draft)`; the server accepts folder names or tokens in every `:folder` route (folder-name URLs still need the Draft UI session).
+
+### Verify OTP is live (production)
+
+1. Fill `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `APPROVE_OTP_EMAIL` in local `.env` (never commit).
+2. Restart `npm start`. Startup banner must show `approve action: email OTP → a***@…` (not OPEN / REFUSED / password-only).
+3. Open an approve link → page shows **Send code** (not just a password field).
+4. Tap Send code → mailbox receives a 6-digit code; wrong code is rejected; Approve succeeds with a fresh code.
+5. Optional: `REQUIRE_APPROVE_OTP=1` even outside `NODE_ENV=production` to refuse actions until OTP is configured.
 
 Status labels: `Draft – not yet approved`, `Changes requested – edit and re-send`, `Edited since changes requested – re-send for approval`, `Approved – awaiting send`, `Approved, but .doc edited since – re-approve` (the `.doc` hash no longer matches the sidecar; approving again overwrites the PDF).
 
