@@ -334,7 +334,6 @@ export function mountSignoffRoutes(app, { staticDir, approveGate, creatorEmailSe
         const warn = await creatorEmailSender.sendApprovedToCreator({
           to: sidecar?.creatorEmail || "",
           memoNumber,
-          docPath: r.docPath,
           pdfPath: signedPdfPathFor(r.docPath),
         });
         if (warn) result.emailWarning = warn;

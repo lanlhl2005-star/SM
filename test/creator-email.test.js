@@ -153,7 +153,7 @@ test("Create draft emails the editable .doc to creatorEmail (mocked transport)",
   });
 });
 
-test("Approve emails the editable .doc + signed PDF to the stored creatorEmail (mocked transport)", async () => {
+test("Approve emails only the signed PDF to the stored creatorEmail (mocked transport)", async () => {
   await withTempMemoRoot(async () => {
     const creatorEmail = "creator@example.test";
     const made = createDraftMemo({ ...memoPayload(), creatorEmail });
@@ -193,14 +193,18 @@ test("Approve emails the editable .doc + signed PDF to the stored creatorEmail (
       assert.equal(sent.length, 1);
       assert.equal(sent[0].to, creatorEmail);
       assert.equal(sent[0].from, smtpUser);
+      assert.match(sent[0].subject, /signed PDF/);
+      assert.doesNotMatch(sent[0].subject, /editable \.doc/);
+      assert.match(sent[0].text, /signed PDF/);
+      assert.doesNotMatch(sent[0].text, /editable \.doc/);
 
       const signedPdf = signedPdfPathFor(made.file_path);
       const docBase = path.basename(made.file_path);
       const pdfBase = path.basename(signedPdf);
-      assert.equal(sent[0].attachments.length, 2);
-      const filenames = sent[0].attachments.map((a) => a.filename);
-      assert.ok(filenames.includes(docBase));
-      assert.ok(filenames.includes(pdfBase));
+      assert.equal(sent[0].attachments.length, 1);
+      assert.equal(sent[0].attachments[0].filename, pdfBase);
+      assert.equal(sent[0].attachments[0].contentType, "application/pdf");
+      assert.ok(!sent[0].attachments.some((a) => a.filename === docBase));
     } finally {
       deps.renderPdf = real;
       await new Promise((r) => server.close(r));

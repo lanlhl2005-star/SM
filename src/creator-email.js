@@ -77,53 +77,59 @@ export function createCreatorEmailSender(opts = {}) {
     }
 
     const sm = `SM-${String(memoNumber).trim()}`;
-    const docAttachment = {
-      filename: path.basename(docPath),
-      path: docPath,
-      contentType: "application/msword",
-    };
 
     /** @type {import("nodemailer").SendMailOptions["attachments"]} */
-    const attachments = kind === "approved" && pdfPath ? [docAttachment, {
-      filename: path.basename(pdfPath),
-      path: pdfPath,
-      contentType: "application/pdf",
-    }] : [docAttachment];
+    let attachments;
+    let subject;
+    let text;
 
-    const subject =
-      kind === "draft"
-        ? `${sm} — Draft memo (editable .doc)`
-        : `${sm} — Approved memo (editable .doc + signed PDF)`;
-
-    // Keep body plain so “copy/paste” works even if the email client strips HTML.
-    const text =
-      kind === "draft"
-        ? [
-            `Hi,`,
-            ``,
-            `Your Site Memo draft is created: ${sm}.`,
-            ``,
-            `Attached: ${path.basename(docPath)} (editable .doc)`,
-            ``,
-            `— Site Memo Draft UI`,
-          ].join("\n")
-        : [
-            `Hi,`,
-            ``,
-            `Your Site Memo is approved: ${sm}.`,
-            ``,
-            `Attached:`,
-            `- ${path.basename(docPath)} (editable .doc)`,
-            `- ${path.basename(pdfPath || "")} (signed PDF)`,
-            ``,
-            `— Site Memo Draft UI`,
-          ].join("\n");
+    if (kind === "draft") {
+      attachments = [
+        {
+          filename: path.basename(docPath),
+          path: docPath,
+          contentType: "application/msword",
+        },
+      ];
+      subject = `${sm} — Draft memo (editable .doc)`;
+      text = [
+        `Hi,`,
+        ``,
+        `Your Site Memo draft is created: ${sm}.`,
+        ``,
+        `Attached: ${path.basename(docPath)} (editable .doc)`,
+        ``,
+        `— Site Memo Draft UI`,
+      ].join("\n");
+    } else {
+      // Approve: signed PDF only (editable .doc stays on the share; Create Draft already emailed it).
+      if (!pdfPath) {
+        return "Email skipped: signed PDF path missing.";
+      }
+      attachments = [
+        {
+          filename: path.basename(pdfPath),
+          path: pdfPath,
+          contentType: "application/pdf",
+        },
+      ];
+      subject = `${sm} — Approved memo (signed PDF)`;
+      text = [
+        `Hi,`,
+        ``,
+        `Your Site Memo is approved: ${sm}.`,
+        ``,
+        `Attached: ${path.basename(pdfPath)} (signed PDF)`,
+        ``,
+        `— Site Memo Draft UI`,
+      ].join("\n");
+    }
 
     // Attachments use `path` so nodemailer reads from disk.
     // During tests, sendMail is usually mocked so no disk I/O happens here.
     try {
       // Ensure files exist for real SMTP (helps produce clearer warnings).
-      if (docPath && !fs.existsSync(docPath)) {
+      if (kind === "draft" && docPath && !fs.existsSync(docPath)) {
         return `Email skipped: memo .doc not found at ${docPath}`;
       }
       if (kind === "approved" && pdfPath && !fs.existsSync(pdfPath)) {
@@ -152,8 +158,8 @@ export function createCreatorEmailSender(opts = {}) {
     async sendDraftToCreator({ to, memoNumber, docPath }) {
       return trySend("draft", { to, memoNumber, docPath });
     },
-    /** @param {{ to: string, memoNumber: string, docPath: string, pdfPath: string }} */
-    async sendApprovedToCreator({ to, memoNumber, docPath, pdfPath }) {
+    /** @param {{ to: string, memoNumber: string, pdfPath: string, docPath?: string }} */
+    async sendApprovedToCreator({ to, memoNumber, pdfPath, docPath }) {
       return trySend("approved", { to, memoNumber, docPath, pdfPath });
     },
   };
