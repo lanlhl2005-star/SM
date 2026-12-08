@@ -8,9 +8,25 @@
 </head>
 <body>
   <header class="top">
-    <div>
+    <div class="top-title">
       <h1>Site Memo Draft</h1>
       <p class="sub">LK-P01043 — pick photos → caption → generate unlocked <code>.doc</code></p>
+    </div>
+    <div class="top-brand" aria-label="Lap Kei project branding">
+      <img
+        class="top-brand-logo"
+        src="/brand/lap-kei-logo-128.png"
+        width="128"
+        height="118"
+        alt="Lap Kei Engineering logo"
+      />
+      <img
+        class="top-brand-photo"
+        src="/brand/project-photo-header-160.png"
+        width="160"
+        height="160"
+        alt="Project photo"
+      />
     </div>
     <div class="top-meta">
       <div class="path-meta" id="pathMeta">Loading paths…</div>
@@ -20,7 +36,7 @@
   </header>
 
   <div class="workspace">
-    <!-- open state set by syncGuideOpenForViewport() — desktop open, phone collapsed -->
+    <!-- Default collapsed on all viewports so draft workflow keeps the space; expand on demand -->
     <details class="memo-guide" id="memoGuide">
       <summary>
         <span class="memo-guide-summary-title">How this maps to the memo</span>
@@ -50,7 +66,7 @@
             <button type="button" class="guide-marker" style="left:3%;top:90%" data-guide="12" title="Sign-off">12</button>
           </div>
           <ol class="memo-guide-legend">
-            <li data-guide="1"><b>1 · Letterhead</b> — company logo/header in the Word template (repeats every page; not edited here)</li>
+            <li data-guide="1"><b>1 · Letterhead</b> — Word template header (company mark shown in the app header above; full letterhead still in the .doc)</li>
             <li data-guide="2"><b>2 · From</b> — pick the sender from the dropdown (defaults to the project sender)</li>
             <li data-guide="3"><b>3 · To</b> — project-locked receiver</li>
             <li data-guide="4"><b>4 · Date</b> — editable date field</li>
@@ -69,7 +85,8 @@
     <script>
       (function () {
         var g = document.getElementById("memoGuide");
-        if (g) g.open = window.matchMedia("(min-width: 768px)").matches;
+        /* Always start collapsed — frees space for the draft workflow (desktop + phone). */
+        if (g) g.open = false;
       })();
     </script>
 
@@ -131,7 +148,7 @@
         <p id="editBanner" class="hint" hidden role="status"></p>
         <p class="guide-static-note" data-guide-field="1">
           <span class="guide-num" data-guide="1" aria-hidden="true">1</span>
-          Letterhead comes from the Word template header (not a form field).
+          Letterhead comes from the Word template header (not a form field). Company mark is in the app header above.
         </p>
         <label class="field" data-guide-field="2">
           <span><span class="guide-num" data-guide="2" aria-hidden="true">2</span> From</span>

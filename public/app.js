@@ -1554,13 +1554,14 @@ function bindGuideFieldHovers(root) {
 }
 
 /**
- * Desktop (≥768px): guide open by default. Phone: collapsed (still expandable).
- * Inline script in index.html applies this before paint; this keeps app.js in sync.
+ * Guide stays collapsed by default on every viewport so the draft workflow keeps
+ * the space under the header. Users can expand it; respect an explicit toggle.
+ * Inline script in index.html applies the same default before paint.
  */
 function syncGuideOpenForViewport() {
   const guide = $("memoGuide");
   if (!guide || guide.dataset.userToggled === "1") return;
-  guide.open = window.matchMedia("(min-width: 768px)").matches;
+  guide.open = false;
 }
 
 function initMemoGuide() {

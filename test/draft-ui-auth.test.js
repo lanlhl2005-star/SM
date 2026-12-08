@@ -344,6 +344,8 @@ test("createApp gates HTML, static, guide image, and all API routes", async () =
     "/app.js",
     "/styles.css",
     "/guide/sm-sample-annotated.jpg",
+    "/brand/lap-kei-logo-128.png",
+    "/brand/project-photo-header-160.png",
     "/api/health",
     "/api/groups",
     "/api/days",
