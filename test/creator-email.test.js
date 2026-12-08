@@ -140,6 +140,12 @@ test("Create draft emails the editable .doc to creatorEmail (mocked transport)",
         sent[0].attachments[0].filename,
         path.basename(body.file_path)
       );
+      assert.match(
+        sent[0].text,
+        /Do not manually edit the \.doc inside the Site Memo folder/i
+      );
+      assert.match(sent[0].text, /break the Draft UI/i);
+      assert.match(sent[0].text, /Save Draft/i);
 
       const sidecar = fs.readFileSync(
         body.file_path.replace(/\.doc$/i, ".draft-input.json"),
@@ -197,6 +203,10 @@ test("Approve emails only the signed PDF to the stored creatorEmail (mocked tran
       assert.doesNotMatch(sent[0].subject, /editable \.doc/);
       assert.match(sent[0].text, /signed PDF/);
       assert.doesNotMatch(sent[0].text, /editable \.doc/);
+      assert.doesNotMatch(
+        sent[0].text,
+        /Do not manually edit the \.doc inside the Site Memo folder/i
+      );
 
       const signedPdf = signedPdfPathFor(made.file_path);
       const docBase = path.basename(made.file_path);
@@ -285,6 +295,12 @@ test("Save Draft emails the regenerated editable .doc to stored creatorEmail (mo
         path.basename(body.file_path)
       );
       assert.equal(sent[0].attachments[0].contentType, "application/msword");
+      assert.match(
+        sent[0].text,
+        /Do not manually edit the \.doc inside the Site Memo folder/i
+      );
+      assert.match(sent[0].text, /break the Draft UI/i);
+      assert.match(sent[0].text, /Save Draft/i);
     } finally {
       await new Promise((r) => server.close(r));
     }
@@ -365,6 +381,10 @@ test("Request changes emails notify-only message to stored creatorEmail (mocked 
       assert.match(sent[0].text, /edit/i);
       assert.match(sent[0].text, /resubmit|re-approval|re-approve/i);
       assert.match(sent[0].text, new RegExp(note.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+      assert.doesNotMatch(
+        sent[0].text,
+        /Do not manually edit the \.doc inside the Site Memo folder/i
+      );
       assert.ok(
         !sent[0].attachments || sent[0].attachments.length === 0,
         "request-changes email should have no attachments"

@@ -99,6 +99,10 @@ export function createCreatorEmailSender(opts = {}) {
         ``,
         `Attached: ${path.basename(docPath)} (editable .doc)`,
         ``,
+        `Important: Do not manually edit the .doc inside the Site Memo folder on the server/share.`,
+        `Manual edits will break the Draft UI’s ability to load/edit that memo next time.`,
+        `Make changes through the Draft UI (Save Draft), which regenerates the system .doc.`,
+        ``,
         `— Site Memo Draft UI`,
       ].join("\n");
     } else if (kind === "changes") {
