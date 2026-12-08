@@ -1220,6 +1220,8 @@ async function submit() {
           body: JSON.stringify(payload),
         }
       );
+      const warn = updated?.emailWarning ? `\n\n⚠ ${updated.emailWarning}` : "";
+      if (warn) result.classList.add("warn");
       result.textContent =
         `Draft updated (same folder / memo #).\n` +
         `Folder: ${updated.folder_path}\n` +
@@ -1228,7 +1230,8 @@ async function submit() {
         `Photo blocks: ${updated.photo_count}\n` +
         (updated.approval?.label ? `Approval: ${updated.approval.label}\n` : "") +
         `\nRefresh /preview or /approve — they show this latest .doc. ` +
-        `Send for approval again when ready.`;
+        `Send for approval again when ready.` +
+        warn;
       const after = $("afterCreate");
       after.hidden = false;
       renderApprovalActions(

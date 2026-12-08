@@ -9,7 +9,7 @@ import {
   uncMapSuggestion,
   uncPathRewrites,
 } from "./config.js";
-import { createDraftMemo } from "./create-draft.js";
+import { createDraftMemo, readDraftInput } from "./create-draft.js";
 import { loadDraftForEdit, updateDraftMemo } from "./draft-edit.js";
 import { SignoffError, markDraftSubmitted } from "./signoff-store.js";
 import { createApproveOtp } from "./approve-otp.js";
@@ -250,9 +250,19 @@ export function createApp(opts = {}) {
   });
 
   // Regenerate .doc in the same (Draft) folder — no SM-xxx bump, token stays valid.
-  app.put("/api/drafts/:folder", (req, res) => {
+  // Emails the regenerated editable .doc to stored creatorEmail (same SMTP as Create).
+  app.put("/api/drafts/:folder", async (req, res) => {
     try {
       const result = updateDraftMemo(req.params.folder, req.body || {});
+      const sidecar = readDraftInput(result.file_path);
+      const warn =
+        creatorEmailSender &&
+        (await creatorEmailSender.sendDraftToCreator({
+          to: sidecar?.creatorEmail || "",
+          memoNumber: result.memo_number,
+          docPath: result.file_path,
+        }));
+      if (warn) result.emailWarning = warn;
       res.json(result);
     } catch (err) {
       const status = err instanceof SignoffError ? err.status : 400;

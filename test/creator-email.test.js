@@ -236,3 +236,88 @@ test("Create draft returns emailWarning when SMTP is not configured (still creat
   });
 });
 
+test("Save Draft emails the regenerated editable .doc to stored creatorEmail (mocked transport)", async () => {
+  await withTempMemoRoot(async () => {
+    const creatorEmail = "creator@example.test";
+    const made = createDraftMemo({ ...memoPayload(), creatorEmail });
+
+    const sent = [];
+    const smtpUser = "elv128wmk@lapkeieng.com.hk";
+    const { app } = createApp({
+      password: "",
+      approvePassword: "",
+      approveOtp: false,
+      creatorEmailDelivery: {
+        smtp: { host: "smtp.test", port: 25, user: smtpUser, pass: "smtp-secret" },
+        sendMail: async (msg) => {
+          sent.push(msg);
+        },
+      },
+    });
+    const { server, base } = await startServer(app);
+
+    try {
+      const tok = folderToken(made.folder_name);
+      const res = await fetch(`${base}/api/drafts/${encodeURIComponent(tok)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...memoPayload(),
+          subject: "Email delivery test chilled water notice — updated",
+          // omit creator_email — must use stored sidecar value
+        }),
+      });
+      assert.equal(res.status, 200, await res.clone().text());
+      const body = await res.json();
+      assert.equal(body.folder_name, made.folder_name);
+      assert.equal(body.memo_number, made.memo_number);
+      assert.equal(body.updated, true);
+      assert.ok(!body.emailWarning);
+
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].to, creatorEmail);
+      assert.equal(sent[0].from, smtpUser);
+      assert.match(sent[0].subject, new RegExp(`SM-${body.memo_number}`));
+      assert.match(sent[0].subject, /Draft memo \(editable \.doc\)/);
+      assert.equal(sent[0].attachments?.length, 1);
+      assert.equal(
+        sent[0].attachments[0].filename,
+        path.basename(body.file_path)
+      );
+      assert.equal(sent[0].attachments[0].contentType, "application/msword");
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+});
+
+test("Save Draft returns emailWarning when SMTP is not configured (still updates)", async () => {
+  await withTempMemoRoot(async () => {
+    const creatorEmail = "creator@example.test";
+    const made = createDraftMemo({ ...memoPayload(), creatorEmail });
+    const { app } = createApp({
+      password: "",
+      approvePassword: "",
+      approveOtp: false,
+    });
+    const { server, base } = await startServer(app);
+    try {
+      const tok = folderToken(made.folder_name);
+      const res = await fetch(`${base}/api/drafts/${encodeURIComponent(tok)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...memoPayload(),
+          subject: "Email delivery test chilled water notice — updated",
+        }),
+      });
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.updated, true);
+      assert.ok(body.emailWarning);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+});
+
