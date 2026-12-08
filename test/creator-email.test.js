@@ -321,3 +321,87 @@ test("Save Draft returns emailWarning when SMTP is not configured (still updates
   });
 });
 
+test("Request changes emails notify-only message to stored creatorEmail (mocked transport)", async () => {
+  await withTempMemoRoot(async () => {
+    const creatorEmail = "creator@example.test";
+    const made = createDraftMemo({ ...memoPayload(), creatorEmail });
+
+    const sent = [];
+    const smtpUser = "elv128wmk@lapkeieng.com.hk";
+    const { app } = createApp({
+      password: "",
+      approvePassword: "",
+      approveOtp: false,
+      creatorEmailDelivery: {
+        smtp: { host: "smtp.test", port: 25, user: smtpUser, pass: "smtp-secret" },
+        sendMail: async (msg) => {
+          sent.push(msg);
+        },
+      },
+    });
+    const { server, base } = await startServer(app);
+
+    try {
+      const tok = folderToken(made.folder_name);
+      const note = "Please fix caption on photo 1";
+      const res = await fetch(
+        `${base}/api/drafts/${encodeURIComponent(tok)}/request-changes`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note }),
+        }
+      );
+      assert.equal(res.status, 200, await res.clone().text());
+      const body = await res.json();
+      assert.equal(body.status?.state, "changes_requested");
+      assert.ok(!body.emailWarning);
+
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].to, creatorEmail);
+      assert.equal(sent[0].from, smtpUser);
+      assert.match(sent[0].subject, new RegExp(`SM-${made.memo_number}`));
+      assert.match(sent[0].subject, /Changes requested/i);
+      assert.match(sent[0].text, /edit/i);
+      assert.match(sent[0].text, /resubmit|re-approval|re-approve/i);
+      assert.match(sent[0].text, new RegExp(note.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+      assert.ok(
+        !sent[0].attachments || sent[0].attachments.length === 0,
+        "request-changes email should have no attachments"
+      );
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+});
+
+test("Request changes returns emailWarning when SMTP is not configured (still requests)", async () => {
+  await withTempMemoRoot(async () => {
+    const creatorEmail = "creator@example.test";
+    const made = createDraftMemo({ ...memoPayload(), creatorEmail });
+    const { app } = createApp({
+      password: "",
+      approvePassword: "",
+      approveOtp: false,
+    });
+    const { server, base } = await startServer(app);
+    try {
+      const tok = folderToken(made.folder_name);
+      const res = await fetch(
+        `${base}/api/drafts/${encodeURIComponent(tok)}/request-changes`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note: "Fix intro" }),
+        }
+      );
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.status?.state, "changes_requested");
+      assert.ok(body.emailWarning);
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+});
+

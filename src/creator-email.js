@@ -53,12 +53,12 @@ export function createCreatorEmailSender(opts = {}) {
   }
 
   function warnHeader(kind) {
-    return kind === "draft"
-      ? "Draft email delivery not configured"
-      : "Signed memo email delivery not configured";
+    if (kind === "draft") return "Draft email delivery not configured";
+    if (kind === "changes") return "Request-changes email delivery not configured";
+    return "Signed memo email delivery not configured";
   }
 
-  async function trySend(kind, { to, memoNumber, docPath, pdfPath }) {
+  async function trySend(kind, { to, memoNumber, docPath, pdfPath, note }) {
     const creatorEmail = normalizeEmail(to);
     if (!creatorEmail) {
       console.warn(`Creator email missing/invalid (${kind}; SM-${memoNumber || "?"})`);
@@ -101,6 +101,24 @@ export function createCreatorEmailSender(opts = {}) {
         ``,
         `— Site Memo Draft UI`,
       ].join("\n");
+    } else if (kind === "changes") {
+      // Notify only — creator already has the editable .doc from Create/Save Draft.
+      const noteText = String(note ?? "").trim();
+      subject = `${sm} — Changes requested (please edit and resubmit)`;
+      text = [
+        `Hi,`,
+        ``,
+        `Changes were requested on your Site Memo: ${sm}.`,
+        ``,
+        `Please edit the draft (Draft UI or Word), then resubmit the same approve link for re-approval.`,
+        noteText ? `` : null,
+        noteText ? `Approver note:` : null,
+        noteText || null,
+        ``,
+        `— Site Memo Draft UI`,
+      ]
+        .filter((line) => line !== null)
+        .join("\n");
     } else {
       // Approve: signed PDF only (editable .doc stays on the share; Create Draft already emailed it).
       if (!pdfPath) {
@@ -141,7 +159,7 @@ export function createCreatorEmailSender(opts = {}) {
         from: smtp.user,
         subject,
         text,
-        attachments,
+        ...(attachments ? { attachments } : {}),
       });
       return null;
     } catch (err) {
@@ -161,6 +179,10 @@ export function createCreatorEmailSender(opts = {}) {
     /** @param {{ to: string, memoNumber: string, pdfPath: string, docPath?: string }} */
     async sendApprovedToCreator({ to, memoNumber, pdfPath, docPath }) {
       return trySend("approved", { to, memoNumber, docPath, pdfPath });
+    },
+    /** @param {{ to: string, memoNumber: string, note?: string }} */
+    async sendChangesRequestedToCreator({ to, memoNumber, note }) {
+      return trySend("changes", { to, memoNumber, note });
     },
   };
 }

@@ -273,7 +273,7 @@ function bindWithdraw() {
     btn.disabled = true;
     msg.textContent = "Sending…";
     try {
-      await call(`${apiBase}/request-changes`, {
+      const data = await call(`${apiBase}/request-changes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -282,6 +282,13 @@ function bindWithdraw() {
         }),
       });
       await load();
+      if (data?.emailWarning) {
+        const warn = document.getElementById("msg");
+        if (warn) {
+          warn.textContent = data.emailWarning;
+          warn.className = "msg warn";
+        }
+      }
     } catch (err) {
       onActionError(err, msg);
       btn.disabled = false;
