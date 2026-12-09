@@ -506,7 +506,8 @@ h2 {
 
 .photo-enlarge-body {
   flex: 1 1 auto;
-  min-height: 0;
+  /* Definite min height so fit-to-pane measure cannot collapse before the image paints. */
+  min-height: min(52vh, 24rem);
   overflow: auto;
   padding: 0;
   background: #1a2430;

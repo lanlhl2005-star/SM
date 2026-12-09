@@ -343,8 +343,11 @@ function measureEnlargeFitSize() {
     (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
   const padY =
     (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  // Match .photo-enlarge-img max-height: min(72vh, 36rem); never trust a collapsed body.
+  const cssMaxH = Math.min(window.innerHeight * 0.72, 36 * rem);
   const availW = Math.max(1, body.clientWidth - padX);
-  const availH = Math.max(1, body.clientHeight - padY);
+  const availH = Math.max(1, Math.max(body.clientHeight - padY, cssMaxH));
   const fit = Math.min(availW / img.naturalWidth, availH / img.naturalHeight, 1);
   enlargeFitSize = {
     width: img.naturalWidth * fit,
@@ -384,6 +387,26 @@ function setEnlargeZoom(nextZoom, focal = null) {
   const fit = enlargeFitSize;
   if (!fit) return;
 
+  const zoomed = enlargeZoom > 1.01;
+  body.classList.toggle("is-zoomed", zoomed);
+  if (!zoomed) endEnlargePan();
+
+  // At 1× keep CSS fit-to-pane (no inline size) so the dialog layout stays stable.
+  if (!zoomed) {
+    img.style.width = "";
+    img.style.height = "";
+    img.style.maxWidth = "";
+    img.style.maxHeight = "";
+    if (stage) {
+      stage.style.width = "";
+      stage.style.height = "";
+    }
+    body.scrollLeft = 0;
+    body.scrollTop = 0;
+    updateEnlargeZoomHint();
+    return;
+  }
+
   const bodyRect = body.getBoundingClientRect();
   const focalX = focal ? focal.clientX - bodyRect.left : body.clientWidth / 2;
   const focalY = focal ? focal.clientY - bodyRect.top : body.clientHeight / 2;
@@ -410,9 +433,6 @@ function setEnlargeZoom(nextZoom, focal = null) {
     stage.style.width = `${Math.max(body.clientWidth, Math.ceil(w + pad))}px`;
     stage.style.height = `${Math.max(body.clientHeight, Math.ceil(h + pad))}px`;
   }
-  const zoomed = enlargeZoom > 1.01;
-  body.classList.toggle("is-zoomed", zoomed);
-  if (!zoomed) endEnlargePan();
 
   // Keep the point under the cursor/fingers stable across the scale change.
   const nextImgRect = img.getBoundingClientRect();

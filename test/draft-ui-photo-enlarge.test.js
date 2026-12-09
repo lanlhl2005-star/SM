@@ -26,6 +26,7 @@ test("browse photos open an enlarge detail dialog without dropping multi-select"
   assert.match(css, /\.photo-enlarge-overlay\s*\{[^}]*position:\s*fixed/s);
   assert.match(css, /\.photo-enlarge-img\s*\{/s);
   assert.match(css, /\.photo-enlarge-body\s*\{[^}]*touch-action:\s*none/s);
+  assert.match(css, /\.photo-enlarge-body\s*\{[^}]*min-height:\s*min\(/s);
   assert.match(css, /\.photo-enlarge-body\.is-zoomed\s*\{/s);
   assert.match(css, /\.photo-enlarge-body\.is-panning\s*\{/s);
   assert.match(css, /\.photo-select-btn\s*\{/s);
