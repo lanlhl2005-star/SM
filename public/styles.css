@@ -506,13 +506,33 @@ h2 {
 
 .photo-enlarge-body {
   flex: 1 1 auto;
-  min-height: 0;
+  /* Definite min height so fit-to-pane measure cannot collapse before the image paints. */
+  min-height: min(52vh, 24rem);
   overflow: auto;
+  padding: 0;
+  background: #1a2430;
+  touch-action: none;
+  overscroll-behavior: contain;
+  cursor: zoom-in;
+}
+
+.photo-enlarge-body.is-zoomed {
+  cursor: grab;
+}
+
+.photo-enlarge-body.is-panning {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.photo-enlarge-stage {
+  box-sizing: border-box;
+  min-width: 100%;
+  min-height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0.75rem;
-  background: #1a2430;
 }
 
 .photo-enlarge-img {
@@ -523,6 +543,21 @@ h2 {
   height: auto;
   object-fit: contain;
   background: #0f1620;
+  -webkit-user-drag: none;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.photo-enlarge-body.is-zoomed .photo-enlarge-img {
+  max-width: none;
+  max-height: none;
+}
+
+.photo-enlarge-zoom-hint {
+  margin: 0;
+  flex: 1 1 auto;
+  color: var(--muted);
+  font-size: 0.82rem;
 }
 
 .photo-enlarge-actions {

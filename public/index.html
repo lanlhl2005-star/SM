@@ -154,7 +154,7 @@
           <button type="button" id="addEachBtn" class="btn btn-secondary" disabled title="One photo + caption each">Add each separately</button>
           <button type="button" id="clearSelectBtn" class="btn btn-ghost" disabled>Clear</button>
         </div>
-        <p class="hint">Tap a photo to <b>enlarge</b>. Use the ✓ control (or Select in the enlarge dialog) for multi-select, then <b>Add as one block</b> (shared border + one caption) or <b>Add each separately</b>. Or <b>drag</b> a photo into a block below. PDFs are browse/filter only. Order in section 2 = order in the memo.</p>
+        <p class="hint">Tap a photo to <b>enlarge</b>. In the dialog, <b>scroll</b> or <b>pinch</b> to zoom and <b>drag</b> to pan. Use the ✓ control (or Select in the enlarge dialog) for multi-select, then <b>Add as one block</b> (shared border + one caption) or <b>Add each separately</b>. Or <b>drag</b> a photo into a block below. PDFs are browse/filter only. Order in section 2 = order in the memo.</p>
       </section>
 
       <section class="panel" aria-labelledby="blocks-heading" data-guide-field="11">
@@ -259,11 +259,14 @@
           Close
         </button>
       </div>
-      <div class="photo-enlarge-body">
-        <img id="photoEnlargeImg" class="photo-enlarge-img" alt="" />
+      <div class="photo-enlarge-body" id="photoEnlargeBody">
+        <div class="photo-enlarge-stage" id="photoEnlargeStage">
+          <img id="photoEnlargeImg" class="photo-enlarge-img" alt="" draggable="false" />
+        </div>
       </div>
       <div class="photo-enlarge-actions">
         <button type="button" class="btn btn-primary" id="photoEnlargeSelectBtn" hidden>Select</button>
+        <p id="photoEnlargeZoomHint" class="hint photo-enlarge-zoom-hint" hidden>Scroll or pinch to zoom</p>
         <p id="photoEnlargeStatus" class="hint" hidden></p>
       </div>
     </div>
