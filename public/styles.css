@@ -289,19 +289,39 @@ h2 {
   border-radius: 8px;
   overflow: hidden;
   background: #fff;
-  cursor: pointer;
   padding: 0;
   text-align: left;
   font: inherit;
   color: inherit;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
-.photo-card:hover:not(:disabled) { border-color: var(--accent); }
+.photo-card:hover:not(.is-pdf) { border-color: var(--accent); }
 .photo-card.selected { outline: 2px solid var(--accent); }
 .photo-card.in-block {
-  opacity: 0.45;
-  cursor: default;
+  opacity: 0.55;
   outline: 1px dashed var(--line);
+}
+
+.photo-card-main {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.photo-card-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .photo-card img {
@@ -312,7 +332,8 @@ h2 {
   background: #dfe7ee;
 }
 
-.photo-card span {
+.photo-card .photo-card-name,
+.photo-card span.photo-card-name {
   display: block;
   padding: 0.35rem 0.4rem;
   font-size: 0.7rem;
@@ -320,6 +341,41 @@ h2 {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.photo-select-btn {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  z-index: 2;
+  width: 1.85rem;
+  height: 1.85rem;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 6px;
+  background: rgba(26, 36, 48, 0.55);
+  color: #fff;
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.photo-select-btn:hover {
+  background: rgba(31, 79, 122, 0.92);
+}
+
+.photo-select-btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.photo-select-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
 }
 
 .photo-card .media-badge {
@@ -337,12 +393,10 @@ h2 {
 }
 
 .photo-card.is-pdf {
-  cursor: default;
   opacity: 0.92;
 }
 
-.photo-card.is-pdf:disabled {
-  opacity: 0.92;
+.photo-card.is-pdf .photo-card-main {
   cursor: default;
 }
 
@@ -366,6 +420,119 @@ h2 {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* —— Enlarge detail dialog (browse chooser) —— */
+.photo-enlarge-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+.photo-enlarge-overlay[hidden] {
+  display: none !important;
+}
+
+.photo-enlarge-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(26, 36, 48, 0.55);
+}
+
+.photo-enlarge {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(52rem, 100%);
+  max-height: min(92vh, 48rem);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(247, 250, 252, 0.98);
+  box-shadow: 0 16px 40px rgba(26, 36, 48, 0.28);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.photo-enlarge-chrome {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.photo-enlarge-chrome-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.photo-enlarge-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.photo-enlarge-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.35;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.photo-enlarge-close {
+  flex-shrink: 0;
+  min-height: 2.2rem;
+}
+
+.photo-enlarge-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  background: #1a2430;
+}
+
+.photo-enlarge-img {
+  display: block;
+  max-width: 100%;
+  max-height: min(72vh, 36rem);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  background: #0f1620;
+}
+
+.photo-enlarge-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.75rem 0.9rem;
+  border-top: 1px solid var(--line);
+  flex-shrink: 0;
 }
 
 /* —— Action buttons: high contrast, large tap targets —— */
@@ -745,12 +912,16 @@ h2 {
   cursor: grab;
 }
 
+.photo-card[draggable="true"] .photo-card-main {
+  cursor: grab;
+}
+
 .photo-card.dragging {
   opacity: 0.5;
   outline: 2px dashed var(--accent);
 }
 
-.photo-card:not(:disabled):active {
+.photo-card[draggable="true"]:active {
   cursor: grabbing;
 }
 
@@ -1140,6 +1311,32 @@ h2 {
 
   .photo-card img {
     height: 100px;
+  }
+
+  .photo-select-btn {
+    width: 2.15rem;
+    height: 2.15rem;
+    font-size: 1.05rem;
+  }
+
+  .photo-enlarge-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .photo-enlarge {
+    width: 100%;
+    max-height: min(94vh, 44rem);
+    border-radius: 12px 12px 0 0;
+  }
+
+  .photo-enlarge-img {
+    max-height: min(62vh, 28rem);
+  }
+
+  .photo-enlarge-actions .btn {
+    flex: 1 1 auto;
+    min-height: 2.85rem;
   }
 
   :root { --btn-h: 2.85rem; }
