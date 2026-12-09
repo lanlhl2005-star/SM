@@ -164,6 +164,10 @@ function tagSummary(p) {
 let activeDrag = null;
 /** Skip the click that follows a successful drag on gallery cards. */
 let suppressNextPhotoClick = false;
+/** relativePath of the photo open in the enlarge dialog, or null. */
+let enlargePhotoPath = null;
+/** Element that opened the enlarge dialog (for focus restore). */
+let enlargeReturnFocus = null;
 
 function clearDropHighlights() {
   document
@@ -287,6 +291,118 @@ function bindTrayDropTarget(root) {
   });
 }
 
+function isPhotoEnlargeOpen() {
+  const overlay = $("photoEnlargeOverlay");
+  return Boolean(overlay && !overlay.hidden);
+}
+
+function syncPhotoEnlargeUi() {
+  if (!enlargePhotoPath) return;
+  const photo = state.photos.find((p) => p.relativePath === enlargePhotoPath);
+  if (!photo) {
+    closePhotoEnlarge({ restoreFocus: false });
+    return;
+  }
+  const isPdf = photo.mediaType === "pdf" || photo.pickable === false;
+  const inBlock = usedPaths().has(photo.relativePath);
+  const pending = state.selected.has(photo.relativePath);
+  const pickable = !isPdf && !inBlock;
+  const title = $("photoEnlargeTitle");
+  const meta = $("photoEnlargeMeta");
+  const img = $("photoEnlargeImg");
+  const selectBtn = $("photoEnlargeSelectBtn");
+  const status = $("photoEnlargeStatus");
+  if (title) title.textContent = photo.name || "Photo";
+  if (meta) meta.textContent = tagSummary(photo) || (isPdf ? "PDF — browse/filter only" : "");
+  if (img) {
+    if (isPdf) {
+      img.removeAttribute("src");
+      img.alt = "";
+      img.hidden = true;
+    } else {
+      img.hidden = false;
+      img.src = photoUrl(photo.relativePath);
+      img.alt = photo.name || "Enlarged photo";
+    }
+  }
+  if (selectBtn) {
+    selectBtn.hidden = !pickable;
+    selectBtn.textContent = pending ? "Deselect" : "Select";
+    selectBtn.setAttribute("aria-pressed", pending ? "true" : "false");
+  }
+  if (status) {
+    if (isPdf) {
+      status.hidden = false;
+      status.textContent = "PDFs cannot be added to Site Memo photo blocks.";
+    } else if (inBlock) {
+      status.hidden = false;
+      status.textContent = "Already in a photo block.";
+    } else {
+      status.hidden = true;
+      status.textContent = "";
+    }
+  }
+}
+
+/**
+ * @param {object} photo
+ * @param {{ focusEl?: HTMLElement | null }} [opts]
+ */
+function openPhotoEnlarge(photo, opts = {}) {
+  if (!photo || photo.mediaType === "pdf" || photo.pickable === false) return;
+  const overlay = $("photoEnlargeOverlay");
+  const dialog = $("photoEnlargeDialog");
+  if (!overlay || !dialog) return;
+  enlargeReturnFocus =
+    opts.focusEl ||
+    (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  enlargePhotoPath = photo.relativePath;
+  syncPhotoEnlargeUi();
+  overlay.hidden = false;
+  dialog.focus({ preventScroll: true });
+}
+
+/**
+ * @param {{ restoreFocus?: boolean }} [opts]
+ */
+function closePhotoEnlarge(opts = {}) {
+  const restoreFocus = opts.restoreFocus !== false;
+  const overlay = $("photoEnlargeOverlay");
+  if (overlay) overlay.hidden = true;
+  const img = $("photoEnlargeImg");
+  if (img) {
+    img.removeAttribute("src");
+    img.alt = "";
+  }
+  enlargePhotoPath = null;
+  const returnEl = enlargeReturnFocus;
+  enlargeReturnFocus = null;
+  if (restoreFocus && returnEl && document.contains(returnEl)) {
+    returnEl.focus({ preventScroll: true });
+  }
+}
+
+function initPhotoEnlarge() {
+  const overlay = $("photoEnlargeOverlay");
+  const closeBtn = $("photoEnlargeCloseBtn");
+  const selectBtn = $("photoEnlargeSelectBtn");
+  closeBtn?.addEventListener("click", () => closePhotoEnlarge());
+  overlay?.querySelectorAll("[data-photo-enlarge-dismiss]").forEach((el) => {
+    el.addEventListener("click", () => closePhotoEnlarge());
+  });
+  selectBtn?.addEventListener("click", () => {
+    if (!enlargePhotoPath) return;
+    const photo = state.photos.find((p) => p.relativePath === enlargePhotoPath);
+    if (photo) toggleSelect(photo);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !isPhotoEnlargeOpen()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closePhotoEnlarge();
+  });
+}
+
 function renderPhotos() {
   const grid = $("photoGrid");
   grid.innerHTML = "";
@@ -296,52 +412,78 @@ function renderPhotos() {
     const inBlock = used.has(p.relativePath);
     const pending = state.selected.has(p.relativePath);
     const pickable = !isPdf && !inBlock;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className =
+    const card = document.createElement("article");
+    card.className =
       "photo-card" +
       (isPdf ? " is-pdf" : "") +
       (pending ? " selected" : "") +
       (inBlock ? " in-block" : "");
-    btn.disabled = isPdf || inBlock;
-    btn.draggable = pickable;
-    btn.title = isPdf
-      ? "PDF — browse/filter only (not for Site Memo photo blocks)"
-      : inBlock
-        ? "Already in a photo block"
-        : pending
-          ? "Click to deselect · drag onto a photo block"
-          : "Click to select · drag onto a photo block";
+    card.draggable = pickable;
+    card.dataset.path = p.relativePath;
     const mediaHtml = isPdf
       ? `<div class="pdf-placeholder" aria-hidden="true">PDF</div>`
       : `<img src="${photoUrl(p.relativePath)}" alt="" draggable="false"/>`;
-    const badge = isPdf
-      ? `<span class="media-badge">PDF</span>`
-      : "";
+    const badge = isPdf ? `<span class="media-badge">PDF</span>` : "";
     const tags = tagSummary(p);
-    btn.innerHTML =
-      `${badge}${mediaHtml}<span>${escape(p.name)}</span>` +
-      (tags ? `<span class="tag-line" title="${escape(tags)}">${escape(tags)}</span>` : "");
+    const mainTitle = isPdf
+      ? "PDF — browse/filter only (not for Site Memo photo blocks)"
+      : inBlock
+        ? "View larger · already in a photo block"
+        : "View larger · use ✓ to select · drag onto a photo block";
+    card.innerHTML =
+      `<button type="button" class="photo-card-main" title="${escape(mainTitle)}">` +
+      `${badge}${mediaHtml}<span class="photo-card-name">${escape(p.name)}</span>` +
+      (tags
+        ? `<span class="tag-line" title="${escape(tags)}">${escape(tags)}</span>`
+        : "") +
+      `</button>`;
+    const mainBtn = card.querySelector(".photo-card-main");
+    if (!isPdf) {
+      mainBtn.addEventListener("click", () => {
+        if (suppressNextPhotoClick) {
+          suppressNextPhotoClick = false;
+          return;
+        }
+        openPhotoEnlarge(p, { focusEl: mainBtn });
+      });
+    }
     if (pickable) {
-      btn.addEventListener("click", () => {
+      const selectBtn = document.createElement("button");
+      selectBtn.type = "button";
+      selectBtn.className = "photo-select-btn";
+      selectBtn.setAttribute("aria-pressed", pending ? "true" : "false");
+      selectBtn.setAttribute(
+        "aria-label",
+        pending ? `Deselect ${p.name}` : `Select ${p.name}`
+      );
+      selectBtn.title = pending ? "Deselect" : "Select";
+      selectBtn.textContent = pending ? "✓" : "＋";
+      selectBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
         if (suppressNextPhotoClick) {
           suppressNextPhotoClick = false;
           return;
         }
         toggleSelect(p);
       });
-      btn.addEventListener("dragstart", (e) => {
+      card.appendChild(selectBtn);
+      card.addEventListener("dragstart", (e) => {
+        // Don't start a gallery drag from the select control.
+        if (e.target instanceof Element && e.target.closest(".photo-select-btn")) {
+          e.preventDefault();
+          return;
+        }
         activeDrag = {
           kind: "gallery",
           relativePath: p.relativePath,
           name: p.name,
         };
         suppressNextPhotoClick = true;
-        btn.classList.add("dragging");
+        card.classList.add("dragging");
         e.dataTransfer.effectAllowed = "copyMove";
         writeDragPayload(e, activeDrag);
       });
-      btn.addEventListener("dragend", () => {
+      card.addEventListener("dragend", () => {
         endDrag();
         // Allow a short window so the following click is ignored.
         setTimeout(() => {
@@ -349,9 +491,19 @@ function renderPhotos() {
         }, 50);
       });
     }
-    grid.appendChild(btn);
+    grid.appendChild(card);
   }
   renderSelectActions();
+  if (isPhotoEnlargeOpen()) {
+    // renderPhotos rebuilds cards; keep return-focus on the live main button.
+    if (enlargePhotoPath) {
+      const live = document.querySelector(
+        `.photo-card[data-path="${CSS.escape(enlargePhotoPath)}"] .photo-card-main`
+      );
+      if (live instanceof HTMLElement) enlargeReturnFocus = live;
+    }
+    syncPhotoEnlargeUi();
+  }
 }
 
 function toggleSelect(photo) {
@@ -1609,7 +1761,8 @@ function initMemoGuide() {
     el.addEventListener("click", () => setGuideOpen(false));
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && isGuideOpen()) {
+    // Enlarge dialog sits above the guide; Escape closes that first.
+    if (e.key === "Escape" && isGuideOpen() && !isPhotoEnlargeOpen()) {
       e.preventDefault();
       setGuideOpen(false);
     }
@@ -1646,6 +1799,7 @@ function initMemoGuide() {
 }
 
 initMemoGuide();
+initPhotoEnlarge();
 initDeviceUpload();
 
 // Bind empty tray drop zone before any blocks exist (gallery → new block).

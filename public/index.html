@@ -154,7 +154,7 @@
           <button type="button" id="addEachBtn" class="btn btn-secondary" disabled title="One photo + caption each">Add each separately</button>
           <button type="button" id="clearSelectBtn" class="btn btn-ghost" disabled>Clear</button>
         </div>
-        <p class="hint">Select one or more <b>photos</b>, then <b>Add as one block</b> (shared border + one caption) or <b>Add each separately</b>. Or <b>drag</b> a photo into a block below. PDFs are browse/filter only. Order in section 2 = order in the memo.</p>
+        <p class="hint">Tap a photo to <b>enlarge</b>. Use the ✓ control (or Select in the enlarge dialog) for multi-select, then <b>Add as one block</b> (shared border + one caption) or <b>Add each separately</b>. Or <b>drag</b> a photo into a block below. PDFs are browse/filter only. Order in section 2 = order in the memo.</p>
       </section>
 
       <section class="panel" aria-labelledby="blocks-heading" data-guide-field="11">
@@ -238,6 +238,35 @@
         <div id="draftList" class="draft-list"><p class="hint">Loading drafts…</p></div>
       </section>
     </main>
+  </div>
+
+  <div class="photo-enlarge-overlay" id="photoEnlargeOverlay" hidden>
+    <div class="photo-enlarge-backdrop" data-photo-enlarge-dismiss tabindex="-1" aria-hidden="true"></div>
+    <div
+      class="photo-enlarge"
+      id="photoEnlargeDialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="photoEnlargeTitle"
+      tabindex="-1"
+    >
+      <div class="photo-enlarge-chrome">
+        <div class="photo-enlarge-chrome-text">
+          <h2 id="photoEnlargeTitle" class="photo-enlarge-title">Photo</h2>
+          <p id="photoEnlargeMeta" class="photo-enlarge-meta"></p>
+        </div>
+        <button type="button" class="btn btn-ghost photo-enlarge-close" id="photoEnlargeCloseBtn" aria-label="Close enlarged photo">
+          Close
+        </button>
+      </div>
+      <div class="photo-enlarge-body">
+        <img id="photoEnlargeImg" class="photo-enlarge-img" alt="" />
+      </div>
+      <div class="photo-enlarge-actions">
+        <button type="button" class="btn btn-primary" id="photoEnlargeSelectBtn" hidden>Select</button>
+        <p id="photoEnlargeStatus" class="hint" hidden></p>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="/app.js"></script>
