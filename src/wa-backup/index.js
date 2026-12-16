@@ -32,6 +32,7 @@ import {
   shouldReconnectAfterClose,
 } from "./session.js";
 import { createPipeline } from "./pipeline.js";
+import { installProcessGuards } from "./process-guards.js";
 
 const COMMANDS = ["link", "run", "health", "help"];
 const LINK_HEARTBEAT_MS = 30_000;
@@ -281,6 +282,10 @@ async function cmdRun() {
     process.exit(1);
   }
 
+  // Baileys sendRetryRequest can reject with bad-request (400) with no .catch;
+  // keep the daemon alive so incoming media continues after those failures.
+  installProcessGuards(logger);
+
   ensureBackupRoots();
   const tmpDir = ensureTmpDir();
   const state = loadState(b.stateFile);
@@ -290,8 +295,7 @@ async function cmdRun() {
   let sockRef;
   let pipeline;
 
-  logger.info("Site Memo WhatsApp Baileys → Group_photo_backup daemon");
-  logger.info(`  USE_MOCK=${config.useMock}`);
+  logger.info("Site Memo WhatsApp Baileys → Group_photo_backup daemon");  logger.info(`  USE_MOCK=${config.useMock}`);
   logger.info(`  backup: ${config.photoBackupRoot}`);
   logger.info(`  auth:   ${b.authDir}`);
   logger.info(

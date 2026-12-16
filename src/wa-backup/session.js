@@ -18,6 +18,7 @@ import QRCode from "qrcode";
 import pino from "pino";
 import { pipeline as streamPipeline } from "node:stream/promises";
 import { createWriteStream } from "node:fs";
+import { hardenBaileysSocket } from "./process-guards.js";
 
 /** @param {object|undefined} lastDisconnect */
 export function getDisconnectStatusCode(lastDisconnect) {
@@ -132,6 +133,10 @@ export async function createSocket({
     }
     onConnectionUpdate?.(update);
   });
+
+  // Defense in depth: wrap exported retry/session methods. Internal Baileys
+  // closures still need process guards (see installProcessGuards in index.js).
+  hardenBaileysSocket(sock, logger);
 
   return { sock, saveCreds };
 }
