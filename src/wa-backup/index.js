@@ -27,6 +27,7 @@ import { loadState, saveState } from "./state.js";
 import { INDIVIDUAL_FOLDER } from "./group-map.js";
 import {
   createSocket,
+  describeDisconnect,
   DisconnectReason,
   getDisconnectStatusCode,
   shouldReconnectAfterClose,
@@ -220,6 +221,7 @@ async function cmdLink(linkOpts = {}) {
               const statusCode = getDisconnectStatusCode(lastDisconnect);
               if (!shouldReconnectAfterClose(statusCode)) {
                 logger.error(
+                  describeDisconnect(lastDisconnect),
                   "Logged out during link. Delete/quarantine .wa-auth/ then run wa-link again."
                 );
                 finish(
@@ -316,6 +318,7 @@ async function cmdRun() {
           const loggedOut = code === DisconnectReason.loggedOut;
           if (loggedOut) {
             logger.error(
+              describeDisconnect(update.lastDisconnect),
               "Session logged out. Stopped auto-reconnect. Delete or quarantine .wa-auth/ then run wa-link again."
             );
             clearInterval(heartbeatTimer);

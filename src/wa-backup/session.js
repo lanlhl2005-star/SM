@@ -27,6 +27,46 @@ export function getDisconnectStatusCode(lastDisconnect) {
   return err?.output?.statusCode;
 }
 
+/**
+ * Extract diagnostic details from Baileys `lastDisconnect` (stream errors,
+ * CB:failure attributes, or WebSocket errors) without exposing credentials.
+ * @param {object|undefined} lastDisconnect
+ */
+export function describeDisconnect(lastDisconnect) {
+  const err = lastDisconnect?.error;
+  const statusCode = getDisconnectStatusCode(lastDisconnect);
+  const loggedOut = statusCode === DisconnectReason.loggedOut;
+  const out = { statusCode, loggedOut };
+  if (!err || typeof err !== "object") return out;
+
+  if (typeof err.message === "string" && err.message) {
+    out.reason = err.message;
+  }
+  const errCode = err.code ?? err.data?.code;
+  if (errCode !== undefined) out.code = errCode;
+
+  const data = err.data;
+  if (data && typeof data === "object") {
+    if (typeof data.tag === "string") {
+      // CB:stream:error passes the BinaryNode { tag, attrs, content }
+      out.streamTag = data.tag;
+      if (data.attrs && Object.keys(data.attrs).length) {
+        out.streamAttrs = data.attrs;
+      }
+      if (Array.isArray(data.content)) {
+        const childTags = data.content
+          .map((c) => (c && typeof c === "object" ? c.tag : null))
+          .filter(Boolean);
+        if (childTags.length) out.streamChildren = childTags;
+      }
+    } else if (!(data instanceof Error)) {
+      // CB:failure passes node.attrs (e.g. { reason: "401", location: "..." })
+      out.failureAttrs = data;
+    }
+  }
+  return out;
+}
+
 /** True unless WhatsApp invalidated the session (do not auto-reconnect). */
 export function shouldReconnectAfterClose(statusCode) {
   return statusCode !== DisconnectReason.loggedOut;
@@ -89,7 +129,11 @@ export async function createSocket({
     );
   }
 
-  const sockLogger = pino({ level: "silent" });
+  const sockLogger = pino({
+    level: process.env.BAILEYS_LOG_LEVEL || "warn",
+    base: { component: "baileys" },
+    timestamp: pino.stdTimeFunctions.isoTime,
+  });
 
   const sock = makeWASocket({
     version,
@@ -118,8 +162,8 @@ export async function createSocket({
       logger.info("WhatsApp linked-device session connected");
     }
     if (connection === "close") {
-      const statusCode = getDisconnectStatusCode(lastDisconnect);
-      const loggedOut = statusCode === DisconnectReason.loggedOut;
+      const info = describeDisconnect(lastDisconnect);
+      const { statusCode } = info;
       const restartRequired =
         statusCode === DisconnectReason.restartRequired || statusCode === 515;
       if (restartRequired) {
@@ -128,7 +172,7 @@ export async function createSocket({
           "Connection closed with 515/restartRequired (normal during pairing) — will reconnect; wait for a fresh QR if shown"
         );
       } else {
-        logger.warn({ statusCode, loggedOut }, "Connection closed");
+        logger.warn(info, "Connection closed");
       }
     }
     onConnectionUpdate?.(update);

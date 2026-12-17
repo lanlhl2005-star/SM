@@ -46,13 +46,14 @@ function withTempRoots(fn) {
   });
 }
 
-test("From options are exactly the five names; default matches project sender", () => {
+test("From options include all six names; default matches project sender", () => {
   assert.deepEqual(fromOptionList(), [
     "Mr. Howard Chan",
     "Mr. Yin Chan",
     "Mr. David Chung",
     "Mr. Wai Leung",
     "Mr. Jacky Feng",
+    "Mr. Kyle Tsang",
   ]);
   assert.equal(defaultFromOption(), "Mr. Howard Chan");
 });
@@ -65,6 +66,7 @@ test("resolveFromName: every pick prints with Mr., with or without it typed; inv
   assert.equal(resolveFromName("mr. jacky feng"), "Mr. Jacky Feng");
   assert.equal(resolveFromName("Yin Chan"), "Mr. Yin Chan");
   assert.equal(resolveFromName("Mr Wai Leung"), "Mr. Wai Leung");
+  assert.equal(resolveFromName("Kyle Tsang"), "Mr. Kyle Tsang");
   assert.throws(() => resolveFromName("Someone Else"), /Invalid From/);
 });
 
@@ -163,7 +165,8 @@ test("POST /api/upload + /api/defaults over HTTP", async () => {
     try {
       const defaults = await fetch(`${base}/api/defaults`).then((r) => r.json());
       assert.equal(defaults.from.default, "Mr. Howard Chan");
-      assert.equal(defaults.from.options.length, 5);
+      assert.equal(defaults.from.options.length, 6);
+      assert.equal(defaults.from.options.at(-1), "Mr. Kyle Tsang");
 
       const res = await fetch(`${base}/api/upload?name=${encodeURIComponent("snap shot.png")}`, {
         method: "POST",
